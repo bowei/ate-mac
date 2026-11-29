@@ -93,7 +93,7 @@ done
 layout_saved || { echo "error: Finder did not save the window layout" >&2; exit 1; }
 hdiutil detach "${MNT}"
 
-# The qcow2 image is already compressed, so LZFSE is enough.
+# Almost all of the app is already compressed (limactl, kubectl-ate), so LZFSE is enough.
 hdiutil convert "${RW}" -format ULFO -o "${BUILD}/Substrate.dmg"
 
 echo "==> Done: ${BUILD}/Substrate.dmg"

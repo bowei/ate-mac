@@ -7,7 +7,7 @@ extension Controller {
         case .unknown: return "…"
         case .notCreated: return "Not installed"
         case .stopped: return "Stopped"
-        case .starting: return "Starting VM"
+        case .starting: return progress ?? "Starting VM"
         case .stopping: return "Stopping"
         case .failed: return detail
         case .running: return detail.isEmpty ? "Running" : detail.prefix(1).uppercased() + detail.dropFirst()
@@ -36,7 +36,7 @@ extension Controller {
     func confirmReset() {
         let alert = NSAlert()
         alert.messageText = "Reset Substrate?"
-        alert.informativeText = "This deletes the VM and everything in the cluster, then recreates it from the bundled image."
+        alert.informativeText = "This deletes the VM and everything in the cluster, then recreates it from the disk image, which is downloaded again unless the app bundles it."
         alert.addButton(withTitle: "Reset")
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .warning

@@ -28,6 +28,11 @@ Quitting the app leaves the VM running. Use Stop and Quit to stop it too.
   CPU and memory. A pod counts as healthy when Kubernetes reports it Ready and
   the node runs a ready sandbox for it, because right after boot the pod status
   still shows the state from before shutdown.
+- `app/Sources/AteMac/ImageDownload.swift` fetches the disk image on first
+  start from the parts `scripts/publish-image.sh` uploaded, using `curl` so a
+  part resumes after an interruption, and joins them after checking the
+  SHA-256 in `image.env`. The image is not in the app unless it was built with
+  `BUNDLE_IMAGE=1`.
 - `lima/runtime.yaml.tmpl` is the VM the app creates from the image. It
   forwards only the kube API server port and the Docker socket
   (`~/.ate-mac/lima/substrate/sock/docker.sock`).

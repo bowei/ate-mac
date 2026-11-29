@@ -1,9 +1,12 @@
-.PHONY: all image app dmg test clean
+.PHONY: all image publish-image app dmg test clean
 
 all: dmg
 
 image:
 	scripts/build-image.sh
+
+publish-image:
+	scripts/publish-image.sh
 
 app:
 	scripts/build-app.sh

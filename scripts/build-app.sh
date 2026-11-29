@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Assembles build/Substrate.app from the Swift app, the Homebrew limactl,
-# the released kubectl-ate, and the outputs of build-image.sh.
+# the released kubectl-ate, and the outputs of build-image.sh (all but the disk
+# image, which the app downloads).
 # The app is ad-hoc signed, which is enough to run it on this Mac.
 set -o errexit -o nounset -o pipefail
 
@@ -8,7 +9,13 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="${ROOT}/build"
 APP="${BUILD}/Substrate.app"
 
-for f in substrate.qcow2 kubeconfig image.env; do
+# The disk image is downloaded by the app on first start, from the release
+# scripts/publish-image.sh makes. BUNDLE_IMAGE=1 puts it in the app instead,
+# which makes the DMG about 2 GB larger.
+BUNDLE_IMAGE="${BUNDLE_IMAGE:-0}"
+required=(kubeconfig image.env)
+if [[ "${BUNDLE_IMAGE}" == "1" ]]; then required+=(substrate.qcow2); fi
+for f in "${required[@]}"; do
   if [[ ! -f "${BUILD}/${f}" ]]; then
     echo "error: ${BUILD}/${f} not found; run scripts/build-image.sh first" >&2
     exit 1
@@ -56,8 +63,10 @@ install -m 0755 "${DOWNLOAD}/${KUBECTL_ATE}" "${RES}/bin/kubectl-ate"
 
 cp "${ROOT}/lima/runtime.yaml.tmpl" "${ROOT}/app/Resources/ate-mac-stats.py" \
   "${BUILD}/kubeconfig" "${BUILD}/image.env" "${RES}/"
-# A clone, so the multi-GB image takes no extra space.
-cp -c "${BUILD}/substrate.qcow2" "${RES}/"
+if [[ "${BUNDLE_IMAGE}" == "1" ]]; then
+  # A clone, so the multi-GB image takes no extra space.
+  cp -c "${BUILD}/substrate.qcow2" "${RES}/"
+fi
 
 ICONSET="${BUILD}/AppIcon.iconset"
 rm -rf "${ICONSET}"

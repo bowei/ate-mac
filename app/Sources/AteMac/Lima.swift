@@ -12,6 +12,7 @@ struct Paths {
 
     var limactl: URL { resources.appendingPathComponent("lima/bin/limactl") }
     var binDir: URL { resources.appendingPathComponent("bin") }
+    /// Present only in an app built with BUNDLE_IMAGE=1.
     var image: URL { resources.appendingPathComponent("substrate.qcow2") }
     var template: URL { resources.appendingPathComponent("runtime.yaml.tmpl") }
     var bundledKubeconfig: URL { resources.appendingPathComponent("kubeconfig") }
@@ -21,6 +22,8 @@ struct Paths {
     var limaHome: URL { state.appendingPathComponent("lima") }
     var kubeconfig: URL { state.appendingPathComponent("kubeconfig") }
     var renderedTemplate: URL { state.appendingPathComponent("substrate.yaml") }
+    var downloadedImage: URL { state.appendingPathComponent("substrate.qcow2") }
+    var imageDownloads: URL { state.appendingPathComponent("image-download") }
     var installedImage: URL { state.appendingPathComponent("image-id") }
     var log: URL { state.appendingPathComponent("app.log") }
 }

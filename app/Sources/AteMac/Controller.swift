@@ -21,6 +21,9 @@ final class Controller: ObservableObject {
     /// The guest status summary while running, or an error.
     @Published var detail = ""
     @Published var ready = false
+    /// What the app is doing before the VM boots, such as downloading the
+    /// disk image. Shown in place of the status while starting.
+    @Published var progress: String?
     /// The bundled image differs from the one the instance was created from.
     @Published var newImage = false
     /// The latest stats from the guest, while it is running.
@@ -45,7 +48,8 @@ final class Controller: ObservableObject {
     static let historyLength = 60
 
     let paths = Paths()
-    /// The bundled image's image.env: API_PORT, SUBSTRATE_REV and IMAGE_ID.
+    /// The bundled image.env: API_PORT, SUBSTRATE_REV, IMAGE_ID, and where to
+    /// download the disk image from.
     private(set) var imageInfo: [String: String] = [:]
     private lazy var lima = Lima(paths: paths)
     private lazy var ateAPI = AteAPI(paths: paths)
@@ -107,6 +111,7 @@ final class Controller: ObservableObject {
             }
             log("start: booting the VM")
             try await check(lima.run(["start", "--tty=false", Lima.instance]), "start")
+            removeDownloadedImage()
         }
     }
 
@@ -134,6 +139,7 @@ final class Controller: ObservableObject {
             try await create()
             log("reset: booting the VM")
             try await check(lima.run(["start", "--tty=false", Lima.instance]), "start")
+            removeDownloadedImage()
         }
     }
 
@@ -152,9 +158,10 @@ final class Controller: ObservableObject {
         let d = UserDefaults.standard
         let env = try readImageEnv()
         guard let port = env["API_PORT"] else { throw Failure("image.env has no API_PORT") }
+        let image = try await ensureImage(env)
         var t = try String(contentsOf: paths.template, encoding: .utf8)
         for (k, v) in [
-            "@IMAGE@": paths.image.path,
+            "@IMAGE@": image.path,
             "@CPUS@": String(d.integer(forKey: Prefs.cpus)),
             "@MEMORY@": "\(d.integer(forKey: Prefs.memoryGiB))GiB",
             "@DISK@": "\(d.integer(forKey: Prefs.diskGiB))GiB",
@@ -166,7 +173,7 @@ final class Controller: ObservableObject {
         log("create: wrote \(paths.renderedTemplate.path): \(d.integer(forKey: Prefs.cpus)) CPUs, "
             + "\(d.integer(forKey: Prefs.memoryGiB)) GiB memory, \(d.integer(forKey: Prefs.diskGiB)) GiB disk, "
             + "API port \(port), image \(env["IMAGE_ID"] ?? "?")")
-        log("create: creating the instance from \(paths.image.path)")
+        log("create: creating the instance from \(image.path)")
         try await check(lima.run(["create", "--tty=false", "--name", Lima.instance, paths.renderedTemplate.path]),
                         "create")
 
@@ -176,6 +183,39 @@ final class Controller: ObservableObject {
         try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: paths.kubeconfig.path)
         try (env["IMAGE_ID"] ?? "").write(to: paths.installedImage, atomically: true, encoding: .utf8)
         log("create: installed the kubeconfig at \(paths.kubeconfig.path)")
+    }
+
+    /// The disk image to create the VM from: the one bundled in the app, or
+    /// else the one downloaded from IMAGE_URL, which is fetched if it isn't
+    /// already in the state directory.
+    private func ensureImage(_ env: [String: String]) async throws -> URL {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: paths.image.path) { return paths.image }
+        guard let source = ImageSource(env: env) else {
+            throw Failure("the app has neither a bundled image nor a download URL for one")
+        }
+        if let size = (try? fm.attributesOfItem(atPath: paths.downloadedImage.path)[.size]) as? NSNumber,
+           size.int64Value == source.size {
+            log("image: using the earlier download at \(paths.downloadedImage.path)")
+            return paths.downloadedImage
+        }
+        log("image: downloading \(source.parts) parts from \(source.baseURL)")
+        let began = Date()
+        defer { progress = nil }
+        try await ImageDownload.fetch(source, directory: paths.imageDownloads, to: paths.downloadedImage,
+                                      log: paths.log) { [weak self] bytes in
+            let text = "Downloading the image: \(Int(Double(bytes) / Double(source.size) * 100))% of "
+                + ByteCountFormatter.string(fromByteCount: source.size, countStyle: .file)
+            Task { @MainActor in self?.progress = text }
+        }
+        log("image: downloaded in \(Log.duration(since: began))")
+        return paths.downloadedImage
+    }
+
+    /// Lima has copied the image into the instance by now, so the download
+    /// only takes up disk. Reset downloads it again.
+    private func removeDownloadedImage() {
+        try? FileManager.default.removeItem(at: paths.downloadedImage)
     }
 
     private func perform(_ name: String, _ phase: Phase, _ body: @escaping () async throws -> Void) {

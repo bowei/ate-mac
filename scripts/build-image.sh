@@ -13,9 +13,14 @@
 #
 # Outputs, in build/:
 #   substrate.qcow2   the disk image
+#   image-parts/      the disk image in parts a GitHub release can hold, for
+#                     scripts/publish-image.sh. The app downloads them on its
+#                     first start, so the DMG doesn't carry the image.
 #   kubeconfig        admin kubeconfig for the cluster, context "ate-mac"
-#   image.env         API_PORT, SUBSTRATE_REV (the release tag), and IMAGE_ID,
-#                     which the app uses to tell that the bundled image changed
+#   image.env         API_PORT, SUBSTRATE_REV (the release tag), IMAGE_ID, which
+#                     the app uses to tell that the image changed, and where to
+#                     download the image from: IMAGE_URL, IMAGE_PARTS,
+#                     IMAGE_PART_SIZE, IMAGE_SIZE and IMAGE_SHA256
 #   substrate/        the Substrate checkout, which build-app.sh does not need
 set -o errexit -o nounset -o pipefail
 
@@ -32,6 +37,11 @@ REGISTRY_PORT="${REGISTRY_PORT:-5101}"
 # Set to 1 to keep kind's observability stack (otel collector, Prometheus,
 # Jaeger). It costs about 600MB of memory.
 WITH_OBSERVABILITY="${WITH_OBSERVABILITY:-0}"
+# Where scripts/publish-image.sh puts the image parts, which the app downloads.
+# Defaults to a release named image-<IMAGE_ID> of this repository's origin.
+IMAGE_BASE_URL="${IMAGE_BASE_URL:-}"
+# A GitHub release asset can't exceed 2 GiB.
+IMAGE_PART_SIZE=$((1000 * 1024 * 1024))
 # Set to 1 to keep the build VM around for debugging.
 KEEP_VM="${KEEP_VM:-0}"
 # Overrides the build VM's memory in lima/build.yaml, which is sized for a
@@ -195,6 +205,8 @@ limactl shell --workdir / "${VM}" sudo bash -c '
   set -o errexit
   export DEBIAN_FRONTEND=noninteractive
   apt-get purge -y "linux-headers-*"
+  if dpkg -s snapd >/dev/null 2>&1; then apt-get purge -y snapd; fi
+  rm -rf /var/lib/snapd /snap
   if dpkg -s linux-firmware >/dev/null 2>&1; then apt-get purge -y linux-firmware; fi
   apt-get clean
   rm -rf /var/lib/apt/lists/*
@@ -222,5 +234,32 @@ limactl delete --force "${CONVERT_VM}"
 if [[ "${KEEP_VM}" != "1" ]]; then
   limactl delete "${VM}"
 fi
+
+echo "==> Splitting the image for download"
+IMAGE_ID="$(sed -n 's/^IMAGE_ID=//p' "${BUILD}/image.env")"
+if [[ -z "${IMAGE_BASE_URL}" ]]; then
+  origin="$(git -C "${ROOT}" remote get-url origin | sed -E 's#^(git@github.com:|https://github.com/)##; s#\.git$##')"
+  IMAGE_BASE_URL="https://github.com/${origin}/releases/download/image-${IMAGE_ID}"
+fi
+rm -rf "${BUILD}/image-parts"
+mkdir -p "${BUILD}/image-parts"
+# BSD split has no numeric suffixes on older macOS, so python does it.
+python3 - "${BUILD}/substrate.qcow2" "${BUILD}/image-parts" "${IMAGE_PART_SIZE}" "${BUILD}/image.env" "${IMAGE_BASE_URL}" <<'PY'
+import hashlib, sys
+src, out, part, env, url = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
+h, total, parts = hashlib.sha256(), 0, 0
+with open(src, "rb") as f:
+    while True:
+        data = f.read(part)
+        if not data:
+            break
+        with open(f"{out}/substrate.qcow2.{parts:02d}", "wb") as p:
+            p.write(data)
+        h.update(data)
+        total += len(data)
+        parts += 1
+with open(env, "a") as e:
+    e.write(f"IMAGE_URL={url}\nIMAGE_PARTS={parts}\nIMAGE_PART_SIZE={part}\nIMAGE_SIZE={total}\nIMAGE_SHA256={h.hexdigest()}\n")
+PY
 
 echo "==> Done: ${BUILD}/substrate.qcow2 (Substrate ${SUBSTRATE_REV}, API port ${API_PORT})"
