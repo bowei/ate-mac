@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Assembles build/Substrate.app from the Swift app, the Homebrew limactl,
-# kubectl-ate built from SUBSTRATE_SRC, and the outputs of build-image.sh.
+# the released kubectl-ate, and the outputs of build-image.sh.
 # The app is ad-hoc signed, which is enough to run it on this Mac.
 set -o errexit -o nounset -o pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SUBSTRATE_SRC="$(cd "${SUBSTRATE_SRC:-${ROOT}/../s}" && pwd)"
 BUILD="${ROOT}/build"
 APP="${BUILD}/Substrate.app"
 
@@ -38,8 +37,22 @@ cp "${LIMACTL}" "${RES}/lima/bin/limactl"
 chmod u+w "${RES}/lima/bin/limactl"
 cp "${LIMA_PREFIX}/share/lima/lima-guestagent.Linux-aarch64.gz" "${RES}/lima/share/lima/"
 
-(cd "${SUBSTRATE_SRC}" && GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" \
-  -o "${RES}/bin/kubectl-ate" ./cmd/kubectl-ate)
+# The release's own kubectl-ate, checked against its published checksum. It is
+# cached in build/, keyed by version.
+KUBECTL_ATE="kubectl-ate-darwin-arm64"
+DOWNLOAD="${BUILD}/download/${SUBSTRATE_REV}"
+if [[ ! -f "${DOWNLOAD}/${KUBECTL_ATE}" ]]; then
+  mkdir -p "${DOWNLOAD}"
+  base="https://github.com/agent-substrate/substrate/releases/download/${SUBSTRATE_REV}"
+  curl -fsSL -o "${DOWNLOAD}/${KUBECTL_ATE}.sha256" "${base}/${KUBECTL_ATE}.sha256"
+  curl -fsSL -o "${DOWNLOAD}/${KUBECTL_ATE}" "${base}/${KUBECTL_ATE}"
+fi
+(cd "${DOWNLOAD}" && shasum -a 256 -c "${KUBECTL_ATE}.sha256") || {
+  rm -rf "${DOWNLOAD}"
+  echo "error: ${KUBECTL_ATE} does not match its checksum" >&2
+  exit 1
+}
+install -m 0755 "${DOWNLOAD}/${KUBECTL_ATE}" "${RES}/bin/kubectl-ate"
 
 cp "${ROOT}/lima/runtime.yaml.tmpl" "${ROOT}/app/Resources/ate-mac-stats.py" \
   "${BUILD}/kubeconfig" "${BUILD}/image.env" "${RES}/"

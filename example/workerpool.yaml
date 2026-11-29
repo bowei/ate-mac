@@ -1,6 +1,6 @@
 # The Kubernetes side of the example: a namespace and a pool of gVisor
 # workers for hello actors to run on. run.sh replaces @WORKER_IMAGE@ with the
-# worker image the bundled cluster already uses.
+# release's ateworker-gvisor image, pinned to its digest.
 
 apiVersion: v1
 kind: Namespace

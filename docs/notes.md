@@ -1,10 +1,7 @@
 # Random notes
 
-```sh
-eval "$(pbpaste)"
-kubectl-ate create actor my-counter-1 -a ate-demo-counter --template counter
-kubectl-ate proxy actor my-counter-1 -a ate-demo-counter
-```
+To run an actor, see `example/`. `eval "$(pbpaste)"` after Copy Shell Setup
+points `kubectl` and `kubectl-ate` at the cluster.
 
 A watchdog restarts the VM when the guest stops answering commands for a
 minute, such as after the Mac sleeps. A cluster that is still starting doesn't
@@ -17,9 +14,8 @@ Quitting the app leaves the VM running. Use Stop and Quit to stop it too.
 
 ## How it works
 
-- `lima/build.yaml` is the build VM: Ubuntu with rootful Docker, and no host
-  mounts beyond the Substrate checkout that `build-image.sh` adds for the
-  duration of the build.
+- `lima/build.yaml` is the build VM: Ubuntu with rootful Docker and no host
+  mounts.
 - `scripts/shim/docker` is the `docker` the build sees. It runs docker in the
   build VM over `limactl shell`, so the Mac needs no container CLI.
 - `guest/` is installed into the image. `ate-ctr` is the container engine the
@@ -40,6 +36,6 @@ Quitting the app leaves the VM running. Use Stop and Quit to stop it too.
 
 The app icon is `ate-logo-with-border.png`, from the Substrate logo, Yolo the
 octopus by Nan Hockin. The logo is licensed under Apache-2.0 or CC-BY-4.0; see
-`logo/LICENSE` in the Substrate checkout.
+`logo/LICENSE` in the Substrate repository.
 
 The kind certificates expire a year after `make image`. Rebuild before then.

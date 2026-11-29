@@ -12,9 +12,9 @@ sandbox class is not available.
 
 ## Build
 
-Needs `limactl`, `kubectl`, Go, and Xcode, plus a Substrate checkout at `../s`
-(or set `SUBSTRATE_SRC`). No container CLI on the Mac: the build runs docker
-inside the VM, so a Mac with podman, or with nothing at all, builds the image.
+Needs `limactl`, `kubectl`, Go, git, python3 and Xcode, and a network. No
+container CLI on the Mac: the build runs docker inside the VM, so a Mac with
+podman, or with nothing at all, builds the image.
 
 ```sh
 make image   # slow: builds a VM, installs Substrate into it, exports its disk
@@ -27,24 +27,33 @@ first.
 
 `make test` runs the app's unit tests.
 
+The Substrate release is pinned in `substrate.version`. `make image` checks
+that tag out into `build/substrate`, and `make dmg` downloads the matching
+`kubectl-ate` from the GitHub release and checks its SHA-256. Set
+`SUBSTRATE_VERSION` to build another release.
+
 `make image` runs the Substrate kind dev flow (`hack/create-kind-cluster.sh`
 and `ate-setup deploy ate-system --kind`) against the Docker daemon in a Lima
-VM under `build/lima`. It then exports the VM disk as `build/substrate.qcow2`,
-converting it in a second, short-lived Lima VM so the host needs no qemu.
-`WITH_DEMO=0` leaves out the counter demo. `KEEP_VM=1` keeps the build VM.
+VM under `build/lima`, installing the release images from
+`ghcr.io/agent-substrate/substrate` (`IMAGE_REPO` overrides it). Before it
+exports the VM disk as `build/substrate.qcow2`, it removes those images from the
+kind node, so the DMG doesn't carry them. The cluster pulls them the first time
+the app starts it, which takes a few minutes and needs a network; after that
+they are on the VM's disk and it works offline. Reset pulls them again. The
+export converts the disk in a second, short-lived Lima VM so the host needs no
+qemu. `KEEP_VM=1` keeps the build VM.
 
 The daemon runs in that VM, and so does the `docker` the build calls:
 `scripts/shim/docker` goes on `PATH` and forwards each command over `limactl
-shell`, which is why the Mac needs no `docker`. Since a build context is then
-read in the guest, the build VM mounts the Substrate checkout at its host path
-and drops the mount again before the export. Passing docker a host path outside
-that checkout does not work.
+shell`, which is why the Mac needs no `docker`. The VM mounts nothing from the
+Mac, so docker can only be given names, never host paths.
 
 The build slims the cluster for a laptop. It removes kind's observability stack
 (the otel collector, Prometheus and Jaeger) and turns telemetry export off,
 runs one replica of `ate-api-server` and `ate-idp-server`, and deletes the
 bucket-init job once it has run. `WITH_OBSERVABILITY=1` keeps the
-observability stack.
+observability stack. The counter demo is not installed; `example/` shows how to
+run an actor of your own.
 
 ## Use
 
@@ -56,6 +65,9 @@ has a Dock icon and shows up in Cmd-Tab. Right-click the icon for a short menu:
 Start or Stop, Restart, Copy Shell Setup, Show Log and Quit. The icon fills in
 once every pod in `ate-system` is healthy, and shows a warning triangle when an
 action fails.
+
+The first start needs a network: the cluster pulls the Substrate images from
+ghcr.io, and the icon fills in once it has. Pulls after Reset repeat this.
 
 The window refreshes every 2 seconds while it's open. Its sections are:
 

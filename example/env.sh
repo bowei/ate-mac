@@ -14,3 +14,7 @@ export KUBECONFIG="${ATE_MAC_STATE}/kubeconfig"
 # run inside the VM.
 export DOCKER_HOST="unix://${ATE_MAC_STATE}/lima/substrate/sock/docker.sock"
 export PATH="${SUBSTRATE_APP}/Contents/Resources/bin:${PATH}"
+
+# SUBSTRATE_VERSION and IMAGE_REPO name the release images the app installs.
+SUBSTRATE_VERSION="$(sed -n 's/^SUBSTRATE_REV=//p' "${SUBSTRATE_APP}/Contents/Resources/image.env" 2>/dev/null)"
+IMAGE_REPO="${IMAGE_REPO:-ghcr.io/agent-substrate/substrate}"

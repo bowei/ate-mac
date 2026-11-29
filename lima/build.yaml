@@ -1,8 +1,6 @@
 # Lima template for the VM that scripts/build-image.sh provisions and exports.
 # Rootful Docker as in Lima's docker-rootful template, but with no host mounts:
 # the exported disk must not carry fstab entries for mounts the app won't have.
-# build-image.sh adds one mount, the Substrate checkout, with --set and removes
-# it again before the export.
 
 minimumLimaVersion: 2.0.0
 
@@ -12,10 +10,9 @@ base:
 vmType: vz
 arch: aarch64
 cpus: 6
-# Leaves room for macOS on a 16GiB Mac. At 12GiB the VM went down during the
-# envoy-dataplane cargo build, the heaviest part of the install. Only the build
-# VM is sized here; the app sizes its own from lima/runtime.yaml.tmpl. Raise it
-# with BUILD_MEMORY on a Mac with more to spare.
+# Leaves room for macOS on a 16GiB Mac. Only the build VM is sized here; the
+# app sizes its own from lima/runtime.yaml.tmpl. Raise it with BUILD_MEMORY on
+# a Mac with more to spare.
 memory: 8GiB
 # Kept small so the exported image stays small. The app grows it on create.
 disk: 40GiB

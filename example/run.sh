@@ -48,17 +48,16 @@ image="$(docker inspect --format '{{index .RepoDigests 0}}' "${tag}")"
 echo "image: ${image}"
 
 echo "==> Creating the worker pool"
-# Reuse the gVisor worker image the bundled cluster was built with.
-worker_image="$(kubectl get workerpools -A -o jsonpath='{range .items[*]}{.spec.workerImage}{"\n"}{end}' \
-  | grep '/ateworker-gvisor@' | head -n1 || true)"
-if [[ -z "${worker_image}" ]]; then
-  echo "error: no gVisor WorkerPool to copy the worker image from; the image was built with WITH_DEMO=0" >&2
-  exit 1
-fi
+# The release's gVisor worker image, which the cluster does not otherwise run.
+# The pool needs a digest reference; this one is resolved in the VM.
+worker_image="${IMAGE_REPO}/ateworker-gvisor:${SUBSTRATE_VERSION}"
+digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "${worker_image}")"
+worker_image="${IMAGE_REPO}/ateworker-gvisor@${digest}"
+echo "worker image: ${worker_image}"
 sed "s|@WORKER_IMAGE@|${worker_image}|" "${DIR}/workerpool.yaml" | kubectl apply -f -
 if ! kubectl -n "${NS}" rollout status "deployment/${TEMPLATE}" --timeout=5m; then
   echo "error: the worker didn't start. If its pod is Pending, the VM is out of memory:" >&2
-  echo "raise Memory in Settings, or run: kubectl delete namespace ate-demo-counter" >&2
+  echo "raise Memory in Settings and Restart" >&2
   exit 1
 fi
 

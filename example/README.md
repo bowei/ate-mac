@@ -59,9 +59,9 @@ atespace and the namespace, which frees the worker's memory.
    registry, which the kind node also pulls `localhost:5101/...` from.
 2. Turns the tag into a digest reference (`localhost:5101/hello@sha256:...`),
    because templates require one.
-3. Applies `workerpool.yaml`, reusing the worker image of the bundled counter
-   demo's pool, and waits for the worker to start. The bundled image needs the
-   counter demo, which is included unless it was built with `WITH_DEMO=0`.
+3. Applies `workerpool.yaml` with the release's `ateworker-gvisor` image,
+   pinned to its digest, and waits for the worker to start. The node pulls the
+   image from ghcr.io the first time, so this step needs a network.
 4. Creates the atespace and the template, and waits for the golden snapshot.
    Substrate boots the template once and snapshots it, and actors start from
    that snapshot.
@@ -70,9 +70,8 @@ atespace and the namespace, which frees the worker's memory.
 
 ## Troubleshooting
 
-- **The worker pod stays Pending.** The VM is out of memory. The counter
-  demo's pool already reserves 3 GiB. Raise Memory in Settings and Restart, or
-  free memory with `kubectl delete namespace ate-demo-counter`.
+- **The worker pod stays Pending.** The VM is out of memory. Raise Memory in
+  Settings and Restart.
 - **The proxy says `no ready atenet-router pods`.** Run
   `kubectl -n ate-system rollout restart deployment/atenet-router`. Its Envoy
   sidecar can get stuck unready after the router container restarts.
