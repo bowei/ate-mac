@@ -1,6 +1,6 @@
 import Foundation
 
-/// Reads Substrate objects (actors and actor templates) through the bundled
+/// Reads Substrate objects (actors and actor templates) through the downloaded
 /// kubectl-ate, which reaches ate-api-server by port-forwarding through the
 /// kube API server.
 struct AteAPI {
@@ -30,7 +30,8 @@ struct AteAPI {
     let paths: Paths
 
     func actors() async -> [Actor]? {
-        guard let json = await get("actors"), let list = json["actors"] as? [[String: Any]] else { return nil }
+        guard let json = await get("actors") else { return nil }
+        let list = json["actors"] as? [[String: Any]] ?? []
         return list.map { a in
             let meta = a["metadata"] as? [String: Any] ?? [:]
             let status = a["status"] as? [String: Any] ?? [:]
@@ -49,8 +50,8 @@ struct AteAPI {
     }
 
     func templates() async -> [Template]? {
-        guard let json = await get("actor-templates"),
-              let list = json["actorTemplates"] as? [[String: Any]] else { return nil }
+        guard let json = await get("actor-templates") else { return nil }
+        let list = json["actorTemplates"] as? [[String: Any]] ?? []
         return list.map { t in
             let meta = t["metadata"] as? [String: Any] ?? [:]
             let status = t["status"] as? [String: Any] ?? [:]

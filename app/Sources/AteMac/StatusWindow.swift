@@ -86,9 +86,15 @@ struct StatusWindow: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 6) {
             Divider()
+            actions
+            Divider()
             Button { controller.copyShellSetup() } label: { Label("Copy Shell Setup", systemImage: "doc.on.clipboard") }
                 .help("Copies the KUBECONFIG and PATH exports for kubectl and kubectl-ate")
             Button { controller.showLog() } label: { Label("Show Log", systemImage: "doc.text") }
+            if controller.phase == .starting, controller.progress != nil {
+                Button("Pause Setup") { controller.cancelSetup() }
+                    .help("Pauses after the current stage. Start resumes setup.")
+            }
             SettingsLink { Label("Settings…", systemImage: "gearshape") }
             Button { controller.confirmReset() } label: { Label("Reset…", systemImage: "arrow.counterclockwise") }
                 .disabled(controller.phase == .starting || controller.phase == .stopping)
@@ -109,12 +115,11 @@ struct StatusWindow: View {
                 Text(controller.statusText)
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(controller.phase == .starting ? 3 : 1)
                     .truncationMode(.tail)
                     .help(controller.statusText)
             }
             Spacer()
-            actions
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -124,10 +129,11 @@ struct StatusWindow: View {
     private var actions: some View {
         switch controller.phase {
         case .notCreated, .stopped, .failed:
-            Button("Start") { controller.start() }.keyboardShortcut("r", modifiers: [.command, .shift])
+            Button { controller.start() } label: { Label("Start", systemImage: "play.fill") }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
         case .running:
-            Button("Restart") { controller.restart() }
-            Button("Stop") { controller.stop() }
+            Button { controller.restart() } label: { Label("Restart", systemImage: "arrow.clockwise") }
+            Button { controller.stop() } label: { Label("Stop", systemImage: "stop.fill") }
         default:
             ProgressView().controlSize(.small)
         }
@@ -137,33 +143,40 @@ struct StatusWindow: View {
 
     @ViewBuilder
     private var content: some View {
-        switch section {
-        case .overview:
-            OverviewView(controller: controller) { component in
-                section = .components
-                // Set after the section change clears the selection.
-                DispatchQueue.main.async { selection = component.id }
+        if !controller.setupChecklist.entries.isEmpty && !controller.setupChecklist.isComplete {
+            ScrollView {
+                SetupChecklistView(checklist: controller.setupChecklist)
+                    .padding(16)
             }
-        case .components, .kubernetes:
-            if let stats = controller.stats {
-                ComponentTable(stats: stats, components: stats.components(in: section.group!),
-                               showNamespace: true, selection: $selection)
-            } else {
-                NotRunningView(controller: controller)
-            }
-        case .workers:
-            if let stats = controller.stats {
-                WorkersView(stats: stats, selection: $selection)
-            } else {
-                NotRunningView(controller: controller)
-            }
-        case .actors:
-            ActorsView(controller: controller)
-        case .events:
-            if let stats = controller.stats {
-                EventsTable(events: stats.events)
-            } else {
-                NotRunningView(controller: controller)
+        } else {
+            switch section {
+            case .overview:
+                OverviewView(controller: controller) { component in
+                    section = .components
+                    // Set after the section change clears the selection.
+                    DispatchQueue.main.async { selection = component.id }
+                }
+            case .components, .kubernetes:
+                if let stats = controller.stats {
+                    ComponentTable(stats: stats, components: stats.components(in: section.group!),
+                                   showNamespace: true, selection: $selection)
+                } else {
+                    NotRunningView(controller: controller)
+                }
+            case .workers:
+                if let stats = controller.stats {
+                    WorkersView(stats: stats, selection: $selection)
+                } else {
+                    NotRunningView(controller: controller)
+                }
+            case .actors:
+                ActorsView(controller: controller)
+            case .events:
+                if let stats = controller.stats {
+                    EventsTable(events: stats.events)
+                } else {
+                    NotRunningView(controller: controller)
+                }
             }
         }
     }

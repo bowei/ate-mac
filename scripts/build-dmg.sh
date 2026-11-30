@@ -25,7 +25,7 @@ if [[ -e "${MNT}" ]]; then
 fi
 
 cleanup() {
-  hdiutil detach -quiet "${MNT}" 2>/dev/null || true
+  diskutil eject "${MNT}" >/dev/null 2>&1 || true
   rm -rf "${STAGE}" "${RW}"
 }
 trap cleanup EXIT
@@ -40,8 +40,8 @@ tiffutil -cathidpicheck "${BUILD}/background.png" "${BUILD}/background@2x.png" \
   -out "${STAGE}/.background/background.tiff"
 rm -f "${BUILD}/background.png" "${BUILD}/background@2x.png"
 
-hdiutil create -volname Substrate -srcfolder "${STAGE}" -fs APFS -format UDRW "${RW}"
-hdiutil attach -readwrite -noverify -noautoopen "${RW}"
+diskutil image create from --format RAW --volumeName Substrate "${STAGE}" "${RW}"
+diskutil image attach --mountPoint "${MNT}" "${RW}"
 
 # The window is 640x400 points, matching the background. The icon positions
 # match make-dmg-background.swift.
@@ -91,9 +91,9 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 layout_saved || { echo "error: Finder did not save the window layout" >&2; exit 1; }
-hdiutil detach "${MNT}"
+diskutil eject "${MNT}"
 
-# Almost all of the app is already compressed (limactl, kubectl-ate), so LZFSE is enough.
-hdiutil convert "${RW}" -format ULFO -o "${BUILD}/Substrate.dmg"
+# Compress the small UI and resources; tools are downloaded on first run.
+diskutil image create from --format ULFO "${RW}" "${BUILD}/Substrate.dmg"
 
 echo "==> Done: ${BUILD}/Substrate.dmg"

@@ -1,41 +1,24 @@
-# Lima template for the VM the app runs. The app replaces the @...@
-# placeholders. The disk image already holds Docker, the kind cluster and
-# Substrate, so there is no provisioning.
-
-minimumLimaVersion: 2.0.0
-
+minimumLimaVersion: 2.3.0
 images:
-- location: "@IMAGE@"
+- location: "@UBUNTU_URL@"
+  digest: "sha256:@UBUNTU_SHA@"
   arch: aarch64
-
 vmType: vz
 arch: aarch64
 cpus: @CPUS@
 memory: @MEMORY@
 disk: @DISK@
 mounts: []
-
 containerd:
   system: false
   user: false
-
-probes:
-- script: |
-    #!/bin/bash
-    set -eux -o pipefail
-    if ! timeout 120s bash -c "until sudo ate-ctr info >/dev/null 2>&1; do sleep 3; done"; then
-      echo >&2 "the container engine is not running"
-      exit 1
-    fi
-
-# Forward only the docker socket and the kube API server. kubectl-ate reaches
-# ate-api-server by port-forwarding through the API server.
 portForwards:
-- guestSocket: "/var/run/docker.sock"
+- guestSocket: /var/run/docker.sock
   hostSocket: "{{.Dir}}/sock/docker.sock"
 - guestIP: 127.0.0.1
-  guestPort: @APIPORT@
+  guestPort: 16443
   hostIP: 127.0.0.1
+  hostPort: @HOST_PORT@
 - guestIP: 0.0.0.0
   guestPortRange: [1, 65535]
   ignore: true

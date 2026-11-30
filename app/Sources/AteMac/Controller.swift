@@ -21,10 +21,10 @@ final class Controller: ObservableObject {
     /// The guest status summary while running, or an error.
     @Published var detail = ""
     @Published var ready = false
-    /// What the app is doing before the VM boots, such as downloading the
-    /// disk image. Shown in place of the status while starting.
-    @Published var progress: String?
-    /// The bundled image differs from the one the instance was created from.
+    /// The current first-run stage and live substatus, shown while starting.
+    @Published var progress: SetupStatus?
+    @Published private(set) var setupChecklist = SetupChecklist()
+    /// The pinned dependencies differ from the existing installation.
     @Published var newImage = false
     /// The latest stats from the guest, while it is running.
     @Published var stats: GuestStats?
@@ -48,12 +48,28 @@ final class Controller: ObservableObject {
     static let historyLength = 60
 
     let paths = Paths()
-    /// The bundled image.env: API_PORT, SUBSTRATE_REV, IMAGE_ID, and where to
-    /// download the disk image from.
+    /// Setup identity and version, retained for the existing overview display.
     private(set) var imageInfo: [String: String] = [:]
     private lazy var lima = Lima(paths: paths)
     private lazy var ateAPI = AteAPI(paths: paths)
     private var busy = false
+    private var cancelRequested = false
+    private lazy var setupStatus = SetupStatusTracker { [weak self] status in
+        self?.progress = status
+        self?.setupChecklist.update(status)
+    }
+
+    private func setupDetail() -> StatusUpdate { setupStatus.receiver() }
+    private func setupOutput() -> StatusUpdate { SetupMessage.output(setupDetail()) }
+    private func setupComplete(_ step: SetupStep) { setupChecklist.complete(step) }
+
+    private var startSteps: [SetupStep] {
+        guard FileManager.default.fileExists(atPath: paths.installedImage.path) else {
+            return SetupStep.allCases
+        }
+        return FileManager.default.fileExists(atPath: paths.setupIdentity.path)
+            ? [.lima, .client, .boot, .readiness] : [.lima, .client, .boot]
+    }
 
     private let statusTimeout: TimeInterval = 20
     private var watchdog = Watchdog()
@@ -97,10 +113,17 @@ final class Controller: ObservableObject {
 
     func start() {
         watchdog.reset()
-        perform("start", .starting) { [self] in
+        perform("start", .starting, steps: startSteps) { [self] in
+            let (manifest, identity) = try DependencyManifest.load(paths.dependencies)
+            let setup = FirstRun(paths: paths)
+            try await setup.prepareTools(manifest, stage: setupStage, detail: setupDetail, complete: setupComplete)
             if await lima.status() == nil {
                 log("start: no instance yet, creating one")
-                try await create()
+                try setupStage(SetupStep.vm.rawValue)
+                let d = UserDefaults.standard
+                try await setup.create(manifest, cpus: d.integer(forKey: Prefs.cpus),
+                                       memory: d.integer(forKey: Prefs.memoryGiB),
+                                       disk: d.integer(forKey: Prefs.diskGiB), onOutput: setupOutput())
             } else {
                 let d = UserDefaults.standard
                 let cpus = d.integer(forKey: Prefs.cpus), memory = d.integer(forKey: Prefs.memoryGiB)
@@ -109,9 +132,14 @@ final class Controller: ObservableObject {
                                           "--cpus", String(cpus), "--memory", String(memory)]),
                                 "apply settings")
             }
+            setupComplete(.vm)
             log("start: booting the VM")
-            try await check(lima.run(["start", "--tty=false", Lima.instance]), "start")
-            removeDownloadedImage()
+            try setupStage(SetupStep.boot.rawValue)
+            try await check(lima.run(["start", "--tty=false", Lima.instance], onOutput: setupOutput()), "start")
+            setupComplete(.boot)
+            try await setup.provision(manifest, identity: identity, stage: setupStage, detail: setupDetail,
+                                      complete: setupComplete)
+            imageInfo = try readImageEnv()
         }
     }
 
@@ -123,23 +151,45 @@ final class Controller: ObservableObject {
     }
 
     func restart() {
+        if FileManager.default.fileExists(atPath: paths.setupIdentity.path),
+           !FileManager.default.fileExists(atPath: paths.installedImage.path) {
+            start()
+            return
+        }
         watchdog.reset()
-        perform("restart", .starting) { [self] in
+        perform("restart", .starting, steps: [.lima, .client, .boot]) { [self] in
+            let manifest = try DependencyManifest.load(paths.dependencies).0
+            try await FirstRun(paths: paths).prepareTools(manifest, stage: setupStage, detail: setupDetail,
+                                                         complete: setupComplete)
             try await forceRestart()
         }
     }
 
     func reset() {
         watchdog.reset()
-        perform("reset", .starting) { [self] in
+        perform("reset", .starting, steps: SetupStep.allCases) { [self] in
+            let (manifest, identity) = try DependencyManifest.load(paths.dependencies)
+            let setup = FirstRun(paths: paths)
+            try await setup.prepareTools(manifest, stage: setupStage, detail: setupDetail, complete: setupComplete)
+            try setupStage(SetupStep.vm.rawValue)
             if await lima.status() != nil {
                 log("reset: deleting the instance")
                 try await check(lima.run(["delete", "--force", Lima.instance]), "delete")
             }
-            try await create()
+            try? FileManager.default.removeItem(at: paths.installedImage)
+            try? FileManager.default.removeItem(at: paths.setupIdentity)
+            let d = UserDefaults.standard
+            try await setup.create(manifest, cpus: d.integer(forKey: Prefs.cpus),
+                                   memory: d.integer(forKey: Prefs.memoryGiB),
+                                   disk: d.integer(forKey: Prefs.diskGiB), onOutput: setupOutput())
+            setupComplete(.vm)
             log("reset: booting the VM")
-            try await check(lima.run(["start", "--tty=false", Lima.instance]), "start")
-            removeDownloadedImage()
+            try setupStage(SetupStep.boot.rawValue)
+            try await check(lima.run(["start", "--tty=false", Lima.instance], onOutput: setupOutput()), "start")
+            setupComplete(.boot)
+            try await setup.provision(manifest, identity: identity, stage: setupStage, detail: setupDetail,
+                                      complete: setupComplete)
+            imageInfo = try readImageEnv()
         }
     }
 
@@ -151,79 +201,34 @@ final class Controller: ObservableObject {
             try await check(lima.run(["stop", "--force", Lima.instance]), "force stop")
         }
         log("restart: booting the VM")
-        try await check(lima.run(["start", "--tty=false", Lima.instance]), "start")
+        try setupStage(SetupStep.boot.rawValue)
+        try await check(lima.run(["start", "--tty=false", Lima.instance], onOutput: setupOutput()), "start")
+        setupComplete(.boot)
     }
 
-    private func create() async throws {
-        let d = UserDefaults.standard
-        let env = try readImageEnv()
-        guard let port = env["API_PORT"] else { throw Failure("image.env has no API_PORT") }
-        let image = try await ensureImage(env)
-        var t = try String(contentsOf: paths.template, encoding: .utf8)
-        for (k, v) in [
-            "@IMAGE@": image.path,
-            "@CPUS@": String(d.integer(forKey: Prefs.cpus)),
-            "@MEMORY@": "\(d.integer(forKey: Prefs.memoryGiB))GiB",
-            "@DISK@": "\(d.integer(forKey: Prefs.diskGiB))GiB",
-            "@APIPORT@": port,
-        ] {
-            t = t.replacingOccurrences(of: k, with: v)
-        }
-        try t.write(to: paths.renderedTemplate, atomically: true, encoding: .utf8)
-        log("create: wrote \(paths.renderedTemplate.path): \(d.integer(forKey: Prefs.cpus)) CPUs, "
-            + "\(d.integer(forKey: Prefs.memoryGiB)) GiB memory, \(d.integer(forKey: Prefs.diskGiB)) GiB disk, "
-            + "API port \(port), image \(env["IMAGE_ID"] ?? "?")")
-        log("create: creating the instance from \(image.path)")
-        try await check(lima.run(["create", "--tty=false", "--name", Lima.instance, paths.renderedTemplate.path]),
-                        "create")
-
-        let fm = FileManager.default
-        try? fm.removeItem(at: paths.kubeconfig)
-        try fm.copyItem(at: paths.bundledKubeconfig, to: paths.kubeconfig)
-        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: paths.kubeconfig.path)
-        try (env["IMAGE_ID"] ?? "").write(to: paths.installedImage, atomically: true, encoding: .utf8)
-        log("create: installed the kubeconfig at \(paths.kubeconfig.path)")
+    func cancelSetup() {
+        cancelRequested = true
+        setupStatus.pause()
+        setupChecklist.requestPause()
     }
 
-    /// The disk image to create the VM from: the one bundled in the app, or
-    /// else the one downloaded from IMAGE_URL, which is fetched if it isn't
-    /// already in the state directory.
-    private func ensureImage(_ env: [String: String]) async throws -> URL {
-        let fm = FileManager.default
-        if fm.fileExists(atPath: paths.image.path) { return paths.image }
-        guard let source = ImageSource(env: env) else {
-            throw Failure("the app has neither a bundled image nor a download URL for one")
-        }
-        if let size = (try? fm.attributesOfItem(atPath: paths.downloadedImage.path)[.size]) as? NSNumber,
-           size.int64Value == source.size {
-            log("image: using the earlier download at \(paths.downloadedImage.path)")
-            return paths.downloadedImage
-        }
-        log("image: downloading \(source.parts) parts from \(source.baseURL)")
-        let began = Date()
-        defer { progress = nil }
-        try await ImageDownload.fetch(source, directory: paths.imageDownloads, to: paths.downloadedImage,
-                                      log: paths.log) { [weak self] bytes in
-            let text = "Downloading the image: \(Int(Double(bytes) / Double(source.size) * 100))% of "
-                + ByteCountFormatter.string(fromByteCount: source.size, countStyle: .file)
-            Task { @MainActor in self?.progress = text }
-        }
-        log("image: downloaded in \(Log.duration(since: began))")
-        return paths.downloadedImage
+    private func setupStage(_ description: String) throws {
+        if cancelRequested { throw Failure("setup paused; Start again to resume") }
+        if let step = SetupStep(rawValue: description) { setupChecklist.begin(step) }
+        setupStatus.begin(description)
+        log("setup: \(description)")
     }
 
-    /// Lima has copied the image into the instance by now, so the download
-    /// only takes up disk. Reset downloads it again.
-    private func removeDownloadedImage() {
-        try? FileManager.default.removeItem(at: paths.downloadedImage)
-    }
-
-    private func perform(_ name: String, _ phase: Phase, _ body: @escaping () async throws -> Void) {
+    private func perform(_ name: String, _ phase: Phase, steps: [SetupStep] = [],
+                         _ body: @escaping () async throws -> Void) {
         guard !busy else {
             log("\(name): skipped, another action is running")
             return
         }
         busy = true
+        cancelRequested = false
+        setupStatus.finish()
+        setupChecklist.reset(steps)
         self.phase = phase
         ready = false
         detail = ""
@@ -232,12 +237,15 @@ final class Controller: ObservableObject {
         Task {
             do {
                 try await body()
+                setupChecklist.succeed()
                 log("\(name): finished in \(Log.duration(since: began))")
             } catch {
                 self.phase = .failed
                 detail = "\(error)"
+                setupChecklist.interrupt(paused: cancelRequested)
                 log("\(name): failed after \(Log.duration(since: began)): \(error)")
             }
+            setupStatus.finish()
             busy = false
             await poll()
         }
@@ -256,6 +264,19 @@ final class Controller: ObservableObject {
     }
 
     private func pollOnce() async {
+        let fm = FileManager.default
+        if !fm.isExecutableFile(atPath: paths.limactl.path) {
+            if phase != .failed {
+                phase = fm.fileExists(atPath: paths.limaHome.appendingPathComponent("substrate/lima.yaml").path)
+                    ? .stopped : .notCreated
+            }
+            return
+        }
+        if fm.fileExists(atPath: paths.setupIdentity.path),
+           !fm.fileExists(atPath: paths.installedImage.path) {
+            if phase != .failed { phase = .stopped; detail = "setup incomplete; Start to resume" }
+            return
+        }
         let s = await lima.status()
         guard !busy else { return }
         switch s {
@@ -361,8 +382,8 @@ final class Controller: ObservableObject {
             loggedStatus = status
         }
         if newImage != loggedNewImage {
-            log(newImage ? "app: the bundled image differs from the instance's; Reset to use it"
-                         : "app: the instance uses the bundled image")
+            log(newImage ? "app: dependencies differ from the instance's; Reset to use them"
+                         : "app: the instance uses the pinned dependencies")
             loggedNewImage = newImage
         }
 
@@ -404,7 +425,7 @@ final class Controller: ObservableObject {
             detail = "guest keeps hanging; try Restart or Reset"
         case .restart:
             log("watchdog: guest not responding for \(Int(watchdog.unresponsiveLimit))s; restarting")
-            perform("watchdog restart", .starting) { [self] in
+            perform("watchdog restart", .starting, steps: [.boot]) { [self] in
                 do {
                     try await forceRestart()
                 } catch {
@@ -422,12 +443,9 @@ final class Controller: ObservableObject {
     }
 
     private func readImageEnv() throws -> [String: String] {
-        var env: [String: String] = [:]
-        for line in try String(contentsOf: paths.imageEnv, encoding: .utf8).split(separator: "\n") {
-            let kv = line.split(separator: "=", maxSplits: 1).map(String.init)
-            if kv.count == 2 { env[kv[0]] = kv[1] }
-        }
-        return env
+        let (manifest, identity) = try DependencyManifest.load(paths.dependencies)
+        let port = (try? String(contentsOf: paths.apiPort, encoding: .utf8)) ?? "assigned on first Start"
+        return ["SUBSTRATE_REV": manifest.substrateVersion, "IMAGE_ID": identity, "API_PORT": port]
     }
 
     private func check(_ r: CommandResult, _ what: String) throws {

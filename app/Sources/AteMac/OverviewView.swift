@@ -11,8 +11,11 @@ struct OverviewView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                if controller.setupChecklist.isComplete {
+                    SetupChecklistView(checklist: controller.setupChecklist)
+                }
                 if controller.newImage {
-                    Label("A new image is bundled. Reset to use it.", systemImage: "arrow.down.circle")
+                    Label("Setup dependencies changed. Reset to use them.", systemImage: "arrow.down.circle")
                         .foregroundStyle(.orange)
                 }
                 if let stats = controller.stats {
@@ -122,7 +125,7 @@ private struct VMCard: View {
     }
 }
 
-/// The image details, for when the VM isn't running.
+/// The setup details, for when the VM isn't running.
 private struct ImageCard: View {
     @ObservedObject var controller: Controller
 
@@ -142,7 +145,7 @@ private struct ImageRows: View {
     @AppStorage(Prefs.memoryGiB) private var memoryGiB = 6
 
     var body: some View {
-        GridRow { Text("Image").foregroundStyle(.secondary); Text(controller.imageInfo["IMAGE_ID"] ?? "?").textSelection(.enabled) }
+        GridRow { Text("Setup").foregroundStyle(.secondary); Text(controller.imageInfo["IMAGE_ID"] ?? "?").textSelection(.enabled) }
         GridRow { Text("Substrate").foregroundStyle(.secondary); Text(controller.imageInfo["SUBSTRATE_REV"] ?? "?").textSelection(.enabled) }
         GridRow { Text("API port").foregroundStyle(.secondary); Text(controller.imageInfo["API_PORT"] ?? "?") }
         GridRow { Text("Settings").foregroundStyle(.secondary); Text("\(cpus) CPUs, \(memoryGiB) GiB memory") }

@@ -6,6 +6,9 @@ Requires=docker.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=180
 ExecStart=/usr/local/bin/ate-mac-boot
 
 [Install]

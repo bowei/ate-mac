@@ -5,21 +5,20 @@
 ![ate-mac DMG finder window](ate-mac-finder.png)
 
 A macOS menu-bar app that runs a local Agent Substrate on kind, inside a Lima
-VM it brings along. Personal and experimental. Apple Silicon only.
+VM it provisions on first run. Personal and experimental. Apple Silicon only.
 
 Actors run under gVisor. The VM has no nested virtualization, so the microVM
 sandbox class is not available.
 
 ## Build
 
-Needs `limactl`, `kubectl`, Go, git, python3 and Xcode, and a network. No
-container CLI on the Mac: the build runs docker inside the VM, so a Mac with
-podman, or with nothing at all, builds the image.
+Needs Go, git, python3 and Xcode, and a network. Neither the build nor first-run
+setup needs Homebrew, Docker, kubectl, or Lima installed on the Mac.
 
 ```sh
-make image          # slow: builds a VM, installs Substrate into it, exports its disk
-make publish-image  # uploads the disk image to a GitHub release; needs gh
-make dmg            # builds build/Substrate.app and build/Substrate.dmg
+make                   # builds the bootstrap, app and DMG; never builds a VM
+make publish-bootstrap # publishes the small installer bundle; needs gh
+make test              # Swift and Python tests; no VM needed
 ```
 
 `make dmg` scripts Finder to lay out the DMG window, so macOS may ask once to
@@ -28,42 +27,30 @@ first.
 
 `make test` runs the app's unit tests.
 
-The DMG holds only the app (about 110 MB). The disk image, about 2 GB, is
-published as a GitHub release named `image-<IMAGE_ID>`, in parts of 1000 MiB
-since a release asset can't exceed 2 GiB. `make image` splits the image into
-`build/image-parts` and records the download URL, part size and SHA-256 in
-`build/image.env`, which goes into the app. `make publish-image` uploads the
-parts, so run it before you hand out an app built from that `image.env`.
-`IMAGE_BASE_URL` overrides where the app downloads from, and `BUNDLE_IMAGE=1
-make dmg` bundles the image into the app instead, for a DMG that works offline
-once installed.
+The DMG contains only the UI, pinned dependency metadata and setup scripts.
+There is no custom VM disk, image export, image splitting or bundled kubeconfig.
+`app/Resources/dependencies.json` pins upstream release URLs, SHA-256 checksums,
+and the kind/registry image digests. Update that file deliberately to change
+dependencies; first run never chooses "latest".
 
-The Substrate release is pinned in `substrate.version`. `make image` checks
-that tag out into `build/substrate`, and `make dmg` downloads the matching
-`kubectl-ate` from the GitHub release and checks its SHA-256. Set
-`SUBSTRATE_VERSION` to build another release.
+Substrate v1.0.1 publishes container images and `kubectl-ate`, but not an
+`ate-setup` binary. `make bootstrap` downloads its pinned source commit, compiles
+the Linux ARM64 installer and packages it with its source assets as
+`build/bootstrap.tar.gz`. It does not build containers or a VM. The build adds
+that bundle's release URL and checksum to `build/dependencies.json`, which goes
+into the app. Publish it with `make publish-bootstrap` before distributing the
+app. Existing content-addressed bootstrap releases need not be republished.
 
-`make image` runs the Substrate kind dev flow (`hack/create-kind-cluster.sh`
-and `ate-setup deploy ate-system --kind`) against the Docker daemon in a Lima
-VM under `build/lima`, installing the release images from
-`ghcr.io/agent-substrate/substrate` (`IMAGE_REPO` overrides it). Before it
-exports the VM disk as `build/substrate.qcow2`, it removes those images from the
-kind node, so the DMG doesn't carry them. The cluster pulls them the first time
-the app starts it, which takes a few minutes and needs a network; after that
-they are on the VM's disk and it works offline. Reset pulls them again. The
-export converts the disk in a second, short-lived Lima VM so the host needs no
-qemu. `KEEP_VM=1` keeps the build VM.
+First-run setup downloads Lima and `kubectl-ate` from their official releases,
+and Lima downloads the pinned Ubuntu ARM64 cloud image. Inside the VM, setup
+downloads Docker's versioned static binaries, kind and kubectl, pulls the pinned
+Kubernetes node and registry images, and runs `ate-setup` against the published
+Substrate images. No end-user source compilation is needed.
 
-The daemon runs in that VM, and so does the `docker` the build calls:
-`scripts/shim/docker` goes on `PATH` and forwards each command over `limactl
-shell`, which is why the Mac needs no `docker`. The VM mounts nothing from the
-Mac, so docker can only be given names, never host paths.
-
-The build slims the cluster for a laptop. It removes kind's observability stack
+Setup slims the cluster for a laptop. It removes kind's observability stack
 (the otel collector, Prometheus and Jaeger) and turns telemetry export off,
 runs one replica of `ate-api-server` and `ate-idp-server`, and deletes the
-bucket-init job once it has run. `WITH_OBSERVABILITY=1` keeps the
-observability stack. The counter demo is not installed; `example/` shows how to
+bucket-init job once it has run. The counter demo is not installed; `example/` shows how to
 run an actor of your own.
 
 ## Use
@@ -77,11 +64,24 @@ Start or Stop, Restart, Copy Shell Setup, Show Log and Quit. The icon fills in
 once every pod in `ate-system` is healthy, and shows a warning triangle when an
 action fails.
 
-The first start needs a network. The app downloads the disk image (about
-2 GB) and shows the progress in its status, an interrupted download resumes
-when you Start again, and the cluster then pulls the Substrate images from
-ghcr.io. The icon fills in once it has. Reset repeats both, since the app
-deletes the downloaded image once the VM has been created from it.
+First start needs a network and displays the current stage with live substatus:
+downloaded bytes, cache/checksum checks, VM boot milestones, Kubernetes setup,
+and ready/pending workloads. For example, "Creating Kubernetes and downloading
+its node image: downloading layer ...". Updates are throttled; Show Log retains
+the full command output. Downloads are checksum-verified and cached.
+The setup window lists all major steps with read-only checkboxes. A checkbox
+is ticked only after that step succeeds (or its existing installation is
+confirmed); the active row appends `: <substatus>`. Paused or failed setup
+keeps the checklist visible, with unfinished steps unchecked.
+**Pause Setup** pauses after the current
+stage; Start resumes. Failed setup can also be retried with Start without
+deleting the cluster. The watchdog does not run during setup.
+
+Later starts boot the existing VM without reinstalling it, and work offline.
+Reset deletes cluster data, reruns setup and keeps verified download caches;
+container images may need downloading again. Existing prebuilt-image VMs stay
+in place until an explicit Reset. A changed dependency manifest offers the
+existing Reset hint, not an automatic destructive upgrade.
 
 The window refreshes every 2 seconds while it's open. Its sections are:
 
@@ -96,18 +96,18 @@ The window refreshes every 2 seconds while it's open. Its sections are:
   a row to see its pods and containers, its warning events and a container's
   logs. Workers also lists the WorkerPools.
 - **Actors**: actor templates and actors in every atespace, read through the
-  bundled `kubectl-ate` while the window is open and Substrate is ready.
+  downloaded `kubectl-ate` while the window is open and Substrate is ready.
 - **Events**: the last 50 warning events in the cluster.
 
-The buttons in the window header and sidebar:
+The controls in the lower-left sidebar menu:
 
-- **Start** creates the VM from the disk image on first use, downloading it first, then boots it.
+- **Start** downloads dependencies and provisions the VM on first use.
   On first use the window opens by itself.
 - **Copy Shell Setup** copies the `KUBECONFIG` and `PATH` exports for
-  `kubectl` and the bundled `kubectl-ate`.
+  `kubectl` and the downloaded `kubectl-ate`.
 - **Restart** stops the VM, forcing it if the guest doesn't shut down, and
   starts it again.
-- **Reset** deletes the VM and recreates it from the disk image. Use it after
+- **Reset** deletes the VM and provisions a new one. Use it after
   installing a newer build.
 - **Settings** sets CPUs and memory (applied on next start) and disk size
   (applied on next reset). The defaults are 4 CPUs, 6 GiB of memory and a

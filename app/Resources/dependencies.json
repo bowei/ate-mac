@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "substrateVersion": "v1.0.1",
+  "substrateCommit": "20778a6dbb01f13024642851bb592bf67c9fec05",
+  "lima": {
+    "url": "https://github.com/lima-vm/lima/releases/download/v2.3.0/lima-2.3.0-Darwin-arm64.tar.gz",
+    "sha256": "b7af444bd8f91d3c307477e562f2cf3bd7595d62b9429185e4fa841563578cfc"
+  },
+  "ubuntu": {
+    "url": "https://cloud-images.ubuntu.com/releases/resolute/release-20261016/ubuntu-26.04-server-cloudimg-arm64.img",
+    "sha256": "8eb876c2ccc4b6ff89e4a65d511815923b285e04503ba465809bf587f763da24"
+  },
+  "kind": {
+    "url": "https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-arm64",
+    "sha256": "20022bee6cfcd5086cb7234d218e3454e6090022f2a8f55d1fa7fcf42c3867a2"
+  },
+  "kubectl": {
+    "url": "https://dl.k8s.io/release/v1.37.0/bin/linux/arm64/kubectl",
+    "sha256": "922df28df248cc00a9e025f947704f1d1482de64ece54cfe57e61f19eaf1eef3"
+  },
+  "kubectlAte": {
+    "url": "https://github.com/agent-substrate/substrate/releases/download/v1.0.1/kubectl-ate-darwin-arm64",
+    "sha256": "e3f7860ee0a15f1b88a878a16997ef17f69f1c91b1463212784ecf405588fc7b"
+  },
+  "docker": {
+    "url": "https://download.docker.com/linux/static/stable/aarch64/docker-29.10.1.tgz",
+    "sha256": "a38c8a9ef6d17bce07499bfd3a3688542274769dc3b4f75c06ea2705fe65053e"
+  },
+  "nodeImage": "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5",
+  "registryImage": "registry:3@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c",
+  "imageRepo": "ghcr.io/agent-substrate/substrate"
+}

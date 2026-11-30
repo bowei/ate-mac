@@ -15,7 +15,7 @@ enum Command {
     /// records the start, the end and the output there.
     static func run(_ executable: URL, _ args: [String], environment: [String: String] = [:],
                     input: Data? = nil, timeout: TimeInterval? = nil, discardStderr: Bool = false,
-                    log: URL? = nil) async -> CommandResult {
+                    log: URL? = nil, onOutput: StatusUpdate? = nil) async -> CommandResult {
         await Task.detached {
             let p = Process()
             p.executableURL = executable
@@ -46,7 +46,17 @@ enum Command {
                 DispatchQueue.global().asyncAfter(wallDeadline: .now() + timeout, execute: item)
                 timer = item
             }
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            var data = Data()
+            var lines = OutputLines()
+            while true {
+                let chunk = pipe.fileHandleForReading.availableData
+                if chunk.isEmpty { break }
+                data.append(chunk)
+                if let onOutput {
+                    for line in lines.append(chunk) { onOutput(line) }
+                }
+            }
+            if let onOutput, let last = lines.finish() { onOutput(last) }
             p.waitUntilExit()
             timer?.cancel()
             let out = String(decoding: data, as: UTF8.self)

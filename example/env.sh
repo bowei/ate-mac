@@ -13,8 +13,13 @@ export KUBECONFIG="${ATE_MAC_STATE}/kubeconfig"
 # The app forwards the VM's Docker socket here, so docker builds and pushes
 # run inside the VM.
 export DOCKER_HOST="unix://${ATE_MAC_STATE}/lima/substrate/sock/docker.sock"
-export PATH="${SUBSTRATE_APP}/Contents/Resources/bin:${PATH}"
+# Copy Shell Setup writes a stable pointer to the current versioned tool dir.
+if [[ -f "${ATE_MAC_STATE}/tools-path" ]]; then
+  export PATH="$(cat "${ATE_MAC_STATE}/tools-path")/bin:${PATH}"
+else
+  export PATH="${SUBSTRATE_APP}/Contents/Resources/bin:${PATH}"
+fi
 
 # SUBSTRATE_VERSION and IMAGE_REPO name the release images the app installs.
-SUBSTRATE_VERSION="$(sed -n 's/^SUBSTRATE_REV=//p' "${SUBSTRATE_APP}/Contents/Resources/image.env" 2>/dev/null)"
+SUBSTRATE_VERSION="$(cat "${ATE_MAC_STATE}/substrate-version" 2>/dev/null || true)"
 IMAGE_REPO="${IMAGE_REPO:-ghcr.io/agent-substrate/substrate}"
