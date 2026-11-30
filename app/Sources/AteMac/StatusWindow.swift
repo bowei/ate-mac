@@ -38,11 +38,13 @@ struct StatusWindow: View {
     @ObservedObject var controller: Controller
     @State private var section: Section = .overview
     @State private var selection: GuestStats.Component.ID?
+    private var overviewOnly: Bool { controller.setupChecklist.isIncomplete }
 
     var body: some View {
         NavigationSplitView {
             sidebar
                 .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
+                .toolbar(removing: .sidebarToggle)
         } detail: {
             VStack(spacing: 0) {
                 header
@@ -57,16 +59,26 @@ struct StatusWindow: View {
         }
         .frame(minWidth: 760, minHeight: 480)
         .onChange(of: section) { selection = nil }
+        .onChange(of: overviewOnly, initial: true) {
+            if overviewOnly {
+                section = .overview
+                selection = nil
+            }
+        }
     }
 
     // MARK: Sidebar
 
     private var sidebar: some View {
-        List(selection: Binding(get: { section }, set: { if let s = $0 { section = s } })) {
+        List(selection: Binding(get: { overviewOnly ? .overview : section }, set: {
+            if let s = $0 { section = overviewOnly ? .overview : s }
+        })) {
             ForEach(Section.allCases) { s in
                 Label(s.rawValue, systemImage: s.icon)
                     .badge(badge(for: s))
                     .tag(s)
+                    .disabled(overviewOnly && s != .overview)
+                    .foregroundStyle(overviewOnly && s != .overview ? Color.secondary : Color.primary)
             }
         }
         .safeAreaInset(edge: .bottom) { footer }
@@ -143,7 +155,7 @@ struct StatusWindow: View {
 
     @ViewBuilder
     private var content: some View {
-        if !controller.setupChecklist.entries.isEmpty && !controller.setupChecklist.isComplete {
+        if overviewOnly {
             ScrollView {
                 SetupChecklistView(checklist: controller.setupChecklist)
                     .padding(16)
@@ -189,7 +201,7 @@ struct StatusWindow: View {
     }
 
     private var inspectorShown: Binding<Bool> {
-        Binding(get: { selectedComponent != nil }, set: { if !$0 { selection = nil } })
+        Binding(get: { !overviewOnly && selectedComponent != nil }, set: { if !$0 { selection = nil } })
     }
 
     @ViewBuilder

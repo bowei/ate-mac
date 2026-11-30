@@ -73,6 +73,9 @@ The setup window lists all major steps with read-only checkboxes. A checkbox
 is ticked only after that step succeeds (or its existing installation is
 confirmed); the active row appends `: <substatus>`. Paused or failed setup
 keeps the checklist visible, with unfinished steps unchecked.
+After successful setup, the checklist is removed.
+Until setup completes, only Overview is selectable; the other sidebar sections
+are greyed out. They become available automatically when setup succeeds.
 **Pause Setup** pauses after the current
 stage; Start resumes. Failed setup can also be retried with Start without
 deleting the cluster. The watchdog does not run during setup.

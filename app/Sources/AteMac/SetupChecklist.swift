@@ -33,6 +33,7 @@ struct SetupChecklist {
     var isComplete: Bool {
         !entries.isEmpty && entries.allSatisfy { $0.state == .completed }
     }
+    var isIncomplete: Bool { !entries.isEmpty && !isComplete }
 
     mutating func reset(_ steps: [SetupStep] = []) {
         entries = steps.map { Entry(step: $0) }
@@ -80,7 +81,6 @@ struct SetupChecklist {
     }
 
     mutating func succeed() {
-        if isComplete { notice = "Setup complete." }
-        else { reset() }
+        reset()
     }
 }

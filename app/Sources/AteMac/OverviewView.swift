@@ -11,9 +11,6 @@ struct OverviewView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if controller.setupChecklist.isComplete {
-                    SetupChecklistView(checklist: controller.setupChecklist)
-                }
                 if controller.newImage {
                     Label("Setup dependencies changed. Reset to use them.", systemImage: "arrow.down.circle")
                         .foregroundStyle(.orange)

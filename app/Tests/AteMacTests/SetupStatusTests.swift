@@ -47,6 +47,7 @@ struct SetupStatusTests {
             checklist.update(SetupStatus(stage: SetupStep.client.rawValue, detail: "checking checksum"))
             if paused { checklist.requestPause() }
             checklist.interrupt(paused: paused)
+            #expect(checklist.isIncomplete)
             #expect(checklist.entries[0].state == .completed)
             #expect(checklist.entries[1].state == (paused ? .paused : .failed))
             #expect(checklist.entries[1].message == "Downloading kubectl-ate: checking checksum")
@@ -75,18 +76,21 @@ struct SetupStatusTests {
         #expect(checklist.notice == "Setup paused. Start to resume.")
     }
 
-    @Test func completedChecklistRemainsVisibleWithoutCheckingSkippedSteps() {
+    @Test func successfulSetupClearsTheChecklistAndUnlocksNavigation() {
         var checklist = SetupChecklist()
         checklist.reset(SetupStep.allCases)
+        #expect(checklist.isIncomplete)
         for step in SetupStep.allCases { checklist.complete(step) }
-        checklist.succeed()
         #expect(checklist.isComplete)
-        #expect(checklist.entries.count == SetupStep.allCases.count)
-        #expect(checklist.notice == "Setup complete.")
+        checklist.succeed()
+        #expect(!checklist.isIncomplete)
+        #expect(checklist.entries.isEmpty)
+        #expect(checklist.notice == nil)
         checklist.reset([.boot, .readiness])
         checklist.complete(.boot)
         checklist.succeed()
         #expect(!checklist.isComplete)
+        #expect(!checklist.isIncomplete)
         #expect(checklist.entries.isEmpty)
     }
 
