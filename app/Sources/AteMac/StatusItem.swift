@@ -11,6 +11,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: NSWindow?
     private var cancellables = Set<AnyCancellable>()
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        showWindow()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
@@ -24,10 +28,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             .receive(on: RunLoop.main)
             .sink { [weak self] phase, ready, _ in self?.updateIcon(phase: phase, ready: ready) }
             .store(in: &cancellables)
-        // Open the window on first use, so there's something to click Start in.
-        controller.$phase.first { $0 != .unknown }
-            .sink { [weak self] phase in if phase == .notCreated { self?.showWindow() } }
-            .store(in: &cancellables)
+    }
+
+    // The app creates its own status window, not an untitled document.
+    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
+        false
     }
 
     /// Clicking the app in Finder or the Dock while it runs opens the window.

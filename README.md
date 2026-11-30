@@ -63,7 +63,8 @@ shows how to run an actor of your own.
 Drag `Substrate.app` to Applications. The app is ad-hoc signed, so the first
 time, right-click it and choose Open.
 
-Click the menu bar icon to open the status window. While it's open, the app
+Launching Substrate opens the main status window, not Settings. Click the menu
+bar icon to reopen the status window after closing it. While it's open, the app
 has a Dock icon and shows up in Cmd-Tab. Right-click the icon for a short menu:
 Start or Stop, Restart, Copy Shell Setup, Show Log and Quit. The icon fills in
 once every pod in `ate-system` is healthy, and shows a warning triangle when an
@@ -117,7 +118,6 @@ The window refreshes every 2 seconds while it's open. Its sections are:
 The controls in the lower-left sidebar menu:
 
 - **Start** downloads dependencies and provisions the VM on first use.
-  On first use the window opens by itself.
 - **Restart** stops the VM, forcing it if the guest doesn't shut down, and
   starts it again.
 - **Stop** shuts down the VM without deleting its data.

@@ -5,7 +5,31 @@ import SwiftUI
 /// left click can open a window and a right click a menu. SwiftUI only
 /// provides the Settings window and the app's main menu.
 @main
-struct AteMacApp: App {
+enum AteMacApp {
+    static func main() {
+        // SceneBuilder cannot branch on availability, so choose the app before building its scenes.
+        if #available(macOS 15, *) {
+            SubstrateApp.main()
+        } else {
+            LegacySubstrateApp.main()
+        }
+    }
+}
+
+@available(macOS 15, *)
+private struct SubstrateApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+
+    var body: some Scene {
+        Settings {
+            SettingsView()
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+    }
+}
+
+private struct LegacySubstrateApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
