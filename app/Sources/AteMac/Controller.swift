@@ -30,6 +30,7 @@ final class Controller: ObservableObject {
     @Published var stats: GuestStats?
     @Published private(set) var eventReadState = EventReadState()
     @Published private(set) var deletingResource: DeletableResource?
+    @Published private(set) var actorActionInProgress = false
     /// Recent VM CPU and memory use, oldest first, for the charts.
     @Published var history: [Sample] = []
     /// Actors and actor templates, fetched only while the window is open.
@@ -393,12 +394,12 @@ final class Controller: ObservableObject {
         if let t { self.templates = t }
     }
 
-    var canDeleteResources: Bool {
-        phase == .running && !busy && deletingResource == nil
+    var canModifyResources: Bool {
+        phase == .running && !busy && deletingResource == nil && !actorActionInProgress
     }
 
     func confirmDelete(_ resource: DeletableResource) {
-        guard canDeleteResources else { return }
+        guard canModifyResources else { return }
         let alert = NSAlert()
         alert.messageText = "Delete \(resource.label)?"
         alert.informativeText = resource.warning
@@ -406,26 +407,42 @@ final class Controller: ObservableObject {
         alert.addButton(withTitle: "Delete")
         alert.addButton(withTitle: "Cancel")
         NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn, canDeleteResources else { return }
+        guard alert.runModal() == .alertFirstButtonReturn, canModifyResources else { return }
 
         deletingResource = resource
         Task {
             defer { deletingResource = nil }
             log("delete: \(resource.label)")
             let result = await ResourceDeletion(paths: paths).delete(resource)
-            await poll()
-            if result.status != 0 {
-                let error = NSAlert()
-                error.messageText = "Could not delete \(resource.label)"
-                error.informativeText = result.status == CommandResult.timedOut
-                    ? "Deletion timed out. Check the refreshed table and Show Log; the server may still have completed the deletion."
-                    : result.output.trimmingCharacters(in: .whitespacesAndNewlines).ifEmpty("See Show Log for details.")
-                error.alertStyle = .warning
-                error.addButton(withTitle: "OK")
-                NSApp.activate(ignoringOtherApps: true)
-                error.runModal()
-            }
+            await finishResourceAction(result, action: "delete", label: resource.label)
         }
+    }
+
+    func performActorAction(_ action: AteAPI.ActorAction, on actor: AteAPI.Actor) {
+        guard canModifyResources,
+              let current = actors?.first(where: { $0.id == actor.id }),
+              AteAPI.ActorAction.applicable(to: current.state) == action else { return }
+        actorActionInProgress = true
+        Task {
+            defer { actorActionInProgress = false }
+            log("\(action.rawValue): actor \(current.id)")
+            let result = await ateAPI.perform(action, on: current)
+            await finishResourceAction(result, action: action.rawValue, label: "actor \(current.id)")
+        }
+    }
+
+    private func finishResourceAction(_ result: CommandResult, action: String, label: String) async {
+        await poll()
+        guard result.status != 0 else { return }
+        let error = NSAlert()
+        error.messageText = "Could not \(action) \(label)"
+        error.informativeText = result.status == CommandResult.timedOut
+            ? "The request timed out. Check the refreshed table and Show Log; the server may still have completed the action."
+            : result.output.trimmingCharacters(in: .whitespacesAndNewlines).ifEmpty("See Show Log for details.")
+        error.alertStyle = .warning
+        error.addButton(withTitle: "OK")
+        NSApp.activate(ignoringOtherApps: true)
+        error.runModal()
     }
 
     /// The last lines a container logged, or an error message.

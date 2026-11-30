@@ -120,6 +120,8 @@ Right-click a worker, worker pool, actor template or actor row and choose
 its namespace or atespace; failures are shown without stopping the VM.
 Managed workers may be recreated by their controller unless you delete their
 worker pool. Delete actors using a template before deleting that template.
+The actor menu also shows **Suspend** for running actors and **Resume** for
+suspended actors; neither is shown during transitions or for other states.
 
 The controls in the lower-left sidebar menu:
 

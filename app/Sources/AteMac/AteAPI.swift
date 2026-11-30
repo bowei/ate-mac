@@ -1,9 +1,23 @@
 import Foundation
 
-/// Reads Substrate objects (actors and actor templates) through the downloaded
+/// Reads and controls Substrate objects through the downloaded
 /// kubectl-ate, which reaches ate-api-server by port-forwarding through the
 /// kube API server.
 struct AteAPI {
+    enum ActorAction: String, Sendable {
+        case suspend, resume
+
+        var title: String { rawValue.capitalized }
+
+        static func applicable(to state: String) -> Self? {
+            switch state {
+            case "RUNNING": return .suspend
+            case "SUSPENDED": return .resume
+            default: return nil
+            }
+        }
+    }
+
     struct Actor: Identifiable, Equatable {
         let atespace: String
         let name: String
@@ -28,6 +42,12 @@ struct AteAPI {
     }
 
     let paths: Paths
+
+    func perform(_ action: ActorAction, on actor: Actor) async -> CommandResult {
+        await Command.run(paths.kubectlAte, [action.rawValue, "actor", actor.name, "-a", actor.atespace],
+                          environment: ["KUBECONFIG": paths.kubeconfig.path],
+                          timeout: 30, log: paths.log)
+    }
 
     func actors() async -> [Actor]? {
         guard let json = await get("actors") else { return nil }

@@ -101,7 +101,7 @@ struct ActorsView: View {
                                 }
                             }
                         }
-                        .frame(minHeight: 120, idealHeight: 180)
+                        .frame(maxWidth: .infinity, minHeight: 120, idealHeight: 180)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Actors").font(.headline).padding([.top, .horizontal], 12)
@@ -129,6 +129,11 @@ struct ActorsView: View {
                                 ForEach(actors) { actor in
                                     TableRow(actor)
                                         .contextMenu {
+                                            if let action = AteAPI.ActorAction.applicable(to: actor.state) {
+                                                Button(action.title) { controller.performActorAction(action, on: actor) }
+                                                    .disabled(!controller.canModifyResources)
+                                                Divider()
+                                            }
                                             DeleteResourceButton(controller: controller,
                                                 resource: .actor(atespace: actor.atespace, name: actor.name))
                                         }
@@ -136,8 +141,9 @@ struct ActorsView: View {
                             }
                         }
                     }
-                    .frame(minHeight: 160)
+                    .frame(maxWidth: .infinity, minHeight: 160)
                 }
+                .frame(maxWidth: .infinity)
             }
         } else if controller.ready {
             ProgressView("Loading actors…")
@@ -175,7 +181,7 @@ struct DeleteResourceButton: View {
 
     var body: some View {
         Button("Delete...", role: .destructive) { controller.confirmDelete(resource) }
-            .disabled(!controller.canDeleteResources)
+            .disabled(!controller.canModifyResources)
     }
 }
 
