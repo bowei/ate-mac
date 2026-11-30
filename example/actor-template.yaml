@@ -1,5 +1,5 @@
 # The Substrate side of the example: an ActorTemplate, in the protojson form
-# `kubectl ate create actor-template -f` takes. It is not a Kubernetes
+# `kubectl-ate create actor-template -f` takes. It is not a Kubernetes
 # object. run.sh replaces @IMAGE@ with the digest-pinned image it pushed;
 # templates require a digest, not a tag.
 metadata:

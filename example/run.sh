@@ -18,41 +18,45 @@ NS="ate-hello"
 TEMPLATE="hello"
 ACTOR="hello-1"
 
-# kubectl-ate warns on every call that it uses the shared identity; that is
-# expected here, so drop the warning.
-ate() {
-  kubectl-ate "$@" 2> >(grep -v '^Warning: no --token-file' >&2)
-}
-
-for tool in docker kubectl kubectl-ate; do
-  if ! command -v "${tool}" >/dev/null; then
-    echo "error: ${tool} not found" >&2
-    exit 1
-  fi
-done
-if [[ ! -S "${DOCKER_HOST#unix://}" ]]; then
-  echo "error: no Docker socket at ${DOCKER_HOST#unix://}; start Substrate from the menu bar" >&2
+example_preflight
+if [[ -z "${SUBSTRATE_VERSION}" ]]; then
+  echo "error: app substrate-version missing; finish Substrate setup" >&2
   exit 1
 fi
+# shellcheck source=build-dependencies.sh
+source "${DIR}/build-dependencies.sh"
 
 echo "==> Building the image"
 # The registry container publishes its port 5000 on the VM's localhost.
-port="$(docker port kind-registry 5000/tcp | head -n1)"
+port="$(guest docker port kind-registry 5000/tcp | head -n1)"
 port="${port##*:}"
+if [[ ! "${port}" =~ ^[0-9]+$ ]]; then
+  echo "error: the guest registry has no published port" >&2
+  exit 1
+fi
 tag="localhost:${port}/hello:latest"
-docker build -t "${tag}" "${DIR}/hello"
-docker push "${tag}"
+COPYFILE_DISABLE=1 tar -C "${DIR}/hello" -cf - . |
+  guest bash -c "$(cat "${DIR}/build-hello.sh")" build-hello \
+    "${BUILDX_URL}" "${BUILDX_SHA256}" "${tag}"
 # Templates need a digest-pinned reference, such as
 # localhost:5101/hello@sha256:...
-image="$(docker inspect --format '{{index .RepoDigests 0}}' "${tag}")"
+image="$(guest docker inspect --format '{{index .RepoDigests 0}}' "${tag}")"
+if [[ ! "${image}" =~ ^localhost:${port}/hello@sha256:[0-9a-f]{64}$ ]]; then
+  echo "error: the pushed hello image has no valid registry digest" >&2
+  exit 1
+fi
 echo "image: ${image}"
 
 echo "==> Creating the worker pool"
 # The release's gVisor worker image, which the cluster does not otherwise run.
 # The pool needs a digest reference; this one is resolved in the VM.
 worker_image="${IMAGE_REPO}/ateworker-gvisor:${SUBSTRATE_VERSION}"
-digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "${worker_image}")"
-worker_image="${IMAGE_REPO}/ateworker-gvisor@${digest}"
+guest docker pull "${worker_image}"
+worker_image="$(guest docker inspect --format '{{index .RepoDigests 0}}' "${worker_image}")"
+if [[ ! "${worker_image}" =~ ^[a-zA-Z0-9./:_-]+@sha256:[0-9a-f]{64}$ ]]; then
+  echo "error: the released worker image has no valid registry digest" >&2
+  exit 1
+fi
 echo "worker image: ${worker_image}"
 sed "s|@WORKER_IMAGE@|${worker_image}|" "${DIR}/workerpool.yaml" | kubectl apply -f -
 if ! kubectl -n "${NS}" rollout status "deployment/${TEMPLATE}" --timeout=5m; then
@@ -79,7 +83,7 @@ echo "==> Waiting for the golden snapshot"
 deadline=$((SECONDS + 300))
 until ate get actor-template "${TEMPLATE}" -a "${NS}" -o json 2>/dev/null | grep -q goldenTag; do
   if ((SECONDS > deadline)); then
-    echo "error: no golden snapshot after 5 minutes; see kubectl -n ${NS} logs deployment/${TEMPLATE}" >&2
+    echo "error: no golden snapshot after 5 minutes; source example/env.sh, then kubectl -n ${NS} logs deployment/${TEMPLATE}" >&2
     exit 1
   fi
   sleep 3
@@ -88,13 +92,15 @@ done
 echo "==> Creating actor ${ACTOR}"
 ate create actor "${ACTOR}" -a "${NS}" --template "${TEMPLATE}"
 
+printf -v shell_setup 'ATE_MAC_STATE=%q; source %q' "${ATE_MAC_STATE}" "${DIR}/env.sh"
+printf -v cleanup_command 'ATE_MAC_STATE=%q %q' "${ATE_MAC_STATE}" "${DIR}/cleanup.sh"
 cat <<EOF
 
 Done. To talk to it:
 
-  source ${DIR}/env.sh
-  kubectl ate proxy actor ${ACTOR} -a ${NS}     # serves localhost:8000
+  ${shell_setup}
+  kubectl-ate proxy actor ${ACTOR} -a ${NS}     # serves localhost:8000
   curl localhost:8000                           # in another terminal
 
-To clean up: ${DIR}/cleanup.sh
+To clean up: ${cleanup_command}
 EOF

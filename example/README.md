@@ -1,13 +1,10 @@
 # Example: a hello-world actor from a Dockerfile
 
 This builds a small HTTP server from `hello/Dockerfile` and runs it as a
-Substrate actor on the Substrate app's cluster. It only needs the app (running,
-with the icon filled in) and the `docker` and `kubectl` CLIs on the Mac. You
-don't need a Docker daemon or a Substrate checkout.
-
-Unlike app installation, this example needs `docker`: it drives the daemon in
-the app's VM over the forwarded socket, and podman's CLI speaks its own API
-rather than Docker's, so it cannot stand in here.
+Substrate actor on the Substrate app's cluster. It only needs the app running,
+with setup complete and the icon filled in. No host Docker, kubectl, Lima, or
+Substrate checkout is needed. The first build needs a network to download the
+checksum-pinned Linux ARM64 Buildx plugin and pull build/worker images.
 
 ```sh
 example/run.sh
@@ -17,7 +14,7 @@ Then talk to the actor:
 
 ```sh
 source example/env.sh
-kubectl ate proxy actor hello-1 -a ate-hello   # serves localhost:8000
+kubectl-ate proxy actor hello-1 -a ate-hello   # serves localhost:8000 on the Mac
 curl localhost:8000                            # in another terminal
 # Hello, world from actor! (request 1)
 ```
@@ -26,7 +23,7 @@ Suspend it, then send another request. The request wakes the actor, and the
 count continues, because the template snapshots process memory:
 
 ```sh
-kubectl ate suspend actor hello-1 -a ate-hello
+kubectl-ate suspend actor hello-1 -a ate-hello
 curl localhost:8000
 # Hello, world from actor! (request 2)
 ```
@@ -37,31 +34,43 @@ changed, so the script deletes and recreates the template and the actor.
 Clean up with `example/cleanup.sh`. It deletes the actor, the template, the
 atespace and the namespace, which frees the worker's memory.
 
+For a non-default app state, use
+`ATE_MAC_STATE="/path/with spaces/state" example/run.sh`
+(and the same override for cleanup or before sourcing `env.sh`).
+The scripts use only that state's `tools-path`, `lima/substrate` instance and
+kubeconfig; they never start, create or reset a VM.
+
 ## Files
 
 - `hello/main.go`, `hello/Dockerfile`: the actor. It's a static Go binary on
-  an empty image that listens on port 80, which is the port `kubectl ate proxy`
+  an empty image that listens on port 80, which is the port `kubectl-ate proxy`
   forwards to. It serves `/readyz` for the wakeup probe.
 - `workerpool.yaml`: the Kubernetes side. It holds the `ate-hello` namespace and
   a `WorkerPool` with one gVisor worker, labelled `workload: hello`.
 - `actor-template.yaml`: the Substrate side. It holds the `hello`
   ActorTemplate in the `ate-hello` atespace, which picks workers by that label.
-  It isn't a Kubernetes object: `kubectl ate create actor-template -f` creates
+  It isn't a Kubernetes object: `kubectl-ate create actor-template -f` creates
   it through the Substrate API.
-- `env.sh`: points `docker`, `kubectl` and `kubectl-ate` at the app's VM.
+- `env.sh`: resolves the app-managed tools, provides a guest `kubectl` shell
+  function, and routes `kubectl-ate` to the downloaded Mac client.
+- `build-dependencies.sh`: pins the example-only Buildx release URL and SHA-256.
+- `build-hello.sh`: builds in the guest with the Docker engine's default builder.
 - `run.sh`, `cleanup.sh`: the steps below.
 
 ## What run.sh does
 
-1. Sets `DOCKER_HOST` to the VM's Docker socket, which the app forwards to
-   `~/.ate-mac/lima/substrate/sock/docker.sock`. `docker build` then runs in
-   the VM, and `docker push localhost:5101/hello` goes to the cluster's
-   registry, which the kind node also pulls `localhost:5101/...` from.
+1. Checks that the app's VM, Docker and Substrate workloads are ready. Streams
+   `hello/` as a tar through `limactl shell` into a private guest build directory,
+   without host mounts. Installs/verifies Buildx, then uses
+   `docker buildx build --builder default --load` and pushes to the guest's
+   localhost registry. Temporary contexts/downloads are removed on success or
+   failure; the verified plugin and Docker engine build cache remain for reruns.
 2. Turns the tag into a digest reference (`localhost:5101/hello@sha256:...`),
    because templates require one.
-3. Applies `workerpool.yaml` with the release's `ateworker-gvisor` image,
-   pinned to its digest, and waits for the worker to start. The node pulls the
-   image from ghcr.io the first time, so this step needs a network.
+3. Pulls the release's `ateworker-gvisor` image with guest Docker and resolves
+   its digest with Docker inspect. Applies `workerpool.yaml` and waits for the
+   worker to start. All Kubernetes commands run in the guest with
+   `/opt/ate-mac/kubeconfig`, preserving stdin for manifests.
 4. Creates the atespace and the template, and waits for the golden snapshot.
    Substrate boots the template once and snapshots it, and actors start from
    that snapshot.
@@ -70,6 +79,9 @@ atespace and the namespace, which frees the worker's memory.
 
 ## Troubleshooting
 
+After `source example/env.sh`, `kubectl` below is a guest wrapper, not a Mac CLI.
+`kubectl-ate` runs on the Mac so actor proxies listen on the Mac's localhost.
+
 - **The worker pod stays Pending.** The VM is out of memory. Raise Memory in
   Settings and Restart.
 - **The proxy says `no ready atenet-router pods`.** Run
@@ -77,4 +89,4 @@ atespace and the namespace, which frees the worker's memory.
   sidecar can get stuck unready after the router container restarts.
 - **No golden snapshot.** Look at the worker with
   `kubectl -n ate-hello logs deployment/hello` and at the template with
-  `kubectl ate get actor-template hello -a ate-hello -o yaml`.
+  `kubectl-ate get actor-template hello -a ate-hello -o yaml`.

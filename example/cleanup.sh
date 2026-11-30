@@ -9,9 +9,7 @@ source "${DIR}/env.sh"
 
 NS="ate-hello"
 
-ate() {
-  kubectl-ate "$@" 2> >(grep -v '^Warning: no --token-file' >&2)
-}
+example_preflight
 
 if ate get actor hello-1 -a "${NS}" >/dev/null 2>&1; then
   ate delete actor hello-1 -a "${NS}"
