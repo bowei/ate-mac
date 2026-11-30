@@ -149,6 +149,7 @@ substrate)
   NO_DEV_ENV=1 VERSION="${SUBSTRATE_VERSION}" python3 /opt/ate-mac/workload-progress.py \
     ./bin/ate-setup deploy ate-system --kind \
     --sandbox-classes=gvisor --image-repo "${IMAGE_REPO}" --image-tag "${SUBSTRATE_VERSION}" \
+    --ingress-allowed-spiffe-ids=spiffe://cluster.local/ns/ate-system/sa/atenet-client \
     --credential-provider='{"name":"k8s.io"}' --rollout-timeout=5m
   status "applying the laptop configuration"
   # Retain the existing laptop profile without installing a demo.

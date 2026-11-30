@@ -1,4 +1,6 @@
 import importlib.util
+import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -22,6 +24,32 @@ def pod(phase="Running", ready=True, deleting=False):
 
 
 class SetupReadinessTest(unittest.TestCase):
+    def test_default_deploy_allows_actor_proxy_client(self):
+        harness = """
+cd() { :; }
+source() { :; }
+kubectl() { :; }
+touch() { :; }
+python3() {
+  "$TEST_PYTHON" -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "$@"
+}
+export -f cd source kubectl touch python3
+exec bash "$1" substrate
+"""
+        result = subprocess.run(
+            ["bash", "-c", harness, "--", str(_path.with_name("setup.sh"))],
+            env={**os.environ, "TEST_PYTHON": sys.executable,
+                 "SUBSTRATE_VERSION": "v1.0.1", "IMAGE_REPO": "example.invalid/substrate"},
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = json.loads(next(line for line in result.stdout.splitlines() if line.startswith("[")))
+        self.assertEqual(args[1:4], ["./bin/ate-setup", "deploy", "ate-system"])
+        self.assertIn(
+            "--ingress-allowed-spiffe-ids=spiffe://cluster.local/ns/ate-system/sa/atenet-client",
+            args,
+        )
+
     def test_rollout_does_not_wait_for_deleted_or_completed_pods(self):
         self.assertTrue(readiness.ready([
             pod(), pod(ready=False, deleting=True), pod(phase="Succeeded", ready=False),
