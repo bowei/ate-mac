@@ -90,7 +90,7 @@ struct StatusWindow: View {
             return stats.components(in: group).filter { $0.health != .healthy }.count
         }
         if section == .events {
-            return stats.events.filter { Date().timeIntervalSince($0.lastSeen) < 3600 }.count
+            return controller.unreadEventCount
         }
         return 0
     }
@@ -185,7 +185,7 @@ struct StatusWindow: View {
                 ActorsView(controller: controller)
             case .events:
                 if let stats = controller.stats {
-                    EventsTable(events: stats.events)
+                    EventsTable(controller: controller, events: stats.events)
                 } else {
                     NotRunningView(controller: controller)
                 }

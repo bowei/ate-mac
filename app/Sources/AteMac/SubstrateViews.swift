@@ -146,30 +146,57 @@ struct ActorsView: View {
 
 /// Recent warning events across the cluster.
 struct EventsTable: View {
+    @ObservedObject var controller: Controller
     let events: [GuestStats.Event]
+    @State private var selection: GuestStats.Event.ID?
 
     var body: some View {
         if events.isEmpty {
             ContentUnavailableView("No warning events", systemImage: "checkmark.circle")
         } else {
-            Table(events) {
-                TableColumn("Last seen") { e in Text("\(age(e.lastSeen)) ago").monospacedDigit() }
-                    .width(min: 60, ideal: 70, max: 90)
-                TableColumn("Namespace") { e in Text(e.namespace) }
-                    .width(min: 80, ideal: 120)
-                TableColumn("Object") { e in
-                    Text(e.object).font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
-                        .help("\(e.kind) \(e.object)")
+            VStack(spacing: 0) {
+                HStack {
+                    Spacer()
+                    Button("Mark all as read") { controller.markAllEventsRead() }
+                        .disabled(events.allSatisfy { controller.eventReadState.isRead($0) })
                 }
-                .width(min: 100, ideal: 200)
-                TableColumn("Reason") { e in Text(e.reason).bold() }
+                .padding(12)
+                Table(events, selection: Binding(get: { selection }, set: { id in
+                    selection = id
+                    if let event = events.first(where: { $0.id == id }) { controller.markEventRead(event) }
+                })) {
+                    TableColumn("Read") { e in
+                        Image(systemName: controller.eventReadState.isRead(e) ? "checkmark.circle" : "circle.fill")
+                            .foregroundStyle(controller.eventReadState.isRead(e) ? Color.secondary : .accentColor)
+                            .accessibilityLabel(controller.eventReadState.isRead(e) ? "Read" : "Unread")
+                    }
+                    .width(44)
+                    TableColumn("Last seen") { e in Text("\(age(e.lastSeen)) ago").monospacedDigit() }
+                        .width(min: 60, ideal: 70, max: 90)
+                    TableColumn("Namespace") { e in Text(e.namespace) }
+                        .width(min: 80, ideal: 120)
+                    TableColumn("Object") { e in
+                        Text(e.object).font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
+                            .help("\(e.kind) \(e.object)")
+                    }
+                    .width(min: 100, ideal: 200)
+                    TableColumn("Reason") { e in
+                        Text(e.reason).fontWeight(controller.eventReadState.isRead(e) ? .regular : .bold)
+                    }
                     .width(min: 70, ideal: 100)
-                TableColumn("Count") { e in Text("\(e.count)").monospacedDigit() }
-                    .width(min: 40, ideal: 50, max: 60)
-                TableColumn("Message") { e in
-                    Text(e.message).lineLimit(2).help(e.message)
+                    TableColumn("Count") { e in Text("\(e.count)").monospacedDigit() }
+                        .width(min: 40, ideal: 50, max: 60)
+                    TableColumn("Message") { e in
+                        Text(e.message).lineLimit(2).help(e.message)
+                    }
+                    .width(min: 200, ideal: 400)
                 }
-                .width(min: 200, ideal: 400)
+                .onChange(of: events) {
+                    if let id = selection,
+                       events.first(where: { $0.id == id }).map({ !controller.eventReadState.isRead($0) }) ?? true {
+                        selection = nil
+                    }
+                }
             }
         }
     }

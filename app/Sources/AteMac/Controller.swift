@@ -28,6 +28,7 @@ final class Controller: ObservableObject {
     @Published var newImage = false
     /// The latest stats from the guest, while it is running.
     @Published var stats: GuestStats?
+    @Published private(set) var eventReadState = EventReadState()
     /// Recent VM CPU and memory use, oldest first, for the charts.
     @Published var history: [Sample] = []
     /// Actors and actor templates, fetched only while the window is open.
@@ -87,6 +88,11 @@ final class Controller: ObservableObject {
         imageInfo = (try? readImageEnv()) ?? [:]
         let image = imageInfo["IMAGE_ID"] ?? "?"
         log("app: started, version \(version), image \(image), state in \(paths.state.path)")
+        do {
+            eventReadState = try EventReadState.load(paths.state.appendingPathComponent("read-events.json"))
+        } catch {
+            log("app: could not load read events: \(error)")
+        }
 
         let ws = NSWorkspace.shared.notificationCenter
         ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
@@ -109,6 +115,29 @@ final class Controller: ObservableObject {
 
     var shellSetup: String {
         "export KUBECONFIG=\"\(paths.kubeconfig.path)\"\nexport PATH=\"\(paths.binDir.path):$PATH\"\n"
+    }
+
+    var unreadEventCount: Int {
+        eventReadState.unreadCount(stats?.events ?? [])
+    }
+
+    func markEventRead(_ event: GuestStats.Event) {
+        guard !eventReadState.isRead(event) else { return }
+        eventReadState.markRead(event)
+        saveReadEvents()
+    }
+
+    func markAllEventsRead() {
+        eventReadState.markAllRead(stats?.events ?? [])
+        saveReadEvents()
+    }
+
+    private func saveReadEvents() {
+        do {
+            try eventReadState.save(paths.state.appendingPathComponent("read-events.json"))
+        } catch {
+            log("app: could not save read events: \(error)")
+        }
     }
 
     func start() {

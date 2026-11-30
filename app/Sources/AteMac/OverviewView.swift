@@ -199,7 +199,7 @@ private struct SummaryCard: View {
                 }
                 GridRow {
                     Text("Warnings").foregroundStyle(.secondary)
-                    Text("\(stats.events.filter { Date().timeIntervalSince($0.lastSeen) < 3600 }.count) in the last hour")
+                    Text("\(controller.unreadEventCount) unread in the last hour")
                 }
             }
             .font(.callout.monospacedDigit())

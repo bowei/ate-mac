@@ -101,6 +101,10 @@ The window refreshes every 2 seconds while it's open. Its sections are:
 - **Actors**: actor templates and actors in every atespace, read through the
   downloaded `kubectl-ate` while the window is open and Substrate is ready.
 - **Events**: the last 50 warning events in the cluster.
+  Click a row to mark it as read, or use **Mark all as read**. The sidebar badge
+  and Overview count only unread warnings from the last hour. Read events stay
+  visible; a repeated warning becomes unread again. Read marks survive app
+  restarts and do not delete Kubernetes events.
 
 The controls in the lower-left sidebar menu:
 
