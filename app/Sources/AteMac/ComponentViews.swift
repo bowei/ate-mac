@@ -6,12 +6,13 @@ struct ComponentTable: View {
     let components: [GuestStats.Component]
     var showNamespace = false
     @Binding var selection: GuestStats.Component.ID?
+    var deletionController: Controller? = nil
 
     var body: some View {
         if components.isEmpty {
             ContentUnavailableView("No components", systemImage: "square.stack.3d.up.slash")
         } else {
-            Table(components, selection: $selection) {
+            Table(of: GuestStats.Component.self, selection: $selection) {
                 TableColumn("Status") { c in
                     HStack(spacing: 6) {
                         StatusDot(color: c.health.color)
@@ -52,6 +53,16 @@ struct ComponentTable: View {
                     .width(min: 60, ideal: 80, max: 100)
                 TableColumn("Age") { c in Text(age(c.created)).monospacedDigit() }
                     .width(min: 40, ideal: 50, max: 60)
+            } rows: {
+                ForEach(components) { component in
+                    TableRow(component)
+                        .contextMenu {
+                            if let controller = deletionController,
+                               let resource = DeletableResource.worker(component) {
+                                DeleteResourceButton(controller: controller, resource: resource)
+                            }
+                        }
+                }
             }
         }
     }

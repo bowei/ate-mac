@@ -3,6 +3,7 @@ import SwiftUI
 /// WorkerPools and the components that run actors (everything outside the
 /// Substrate and Kubernetes namespaces).
 struct WorkersView: View {
+    @ObservedObject var controller: Controller
     let stats: GuestStats
     @Binding var selection: GuestStats.Component.ID?
 
@@ -15,7 +16,7 @@ struct WorkersView: View {
                 if !stats.workerPools.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Worker pools").font(.headline).padding([.top, .horizontal], 12)
-                        Table(stats.workerPools) {
+                        Table(of: GuestStats.WorkerPool.self) {
                             TableColumn("Status") { p in
                                 StatusDot(color: p.ready >= p.desired && p.resolved ? .green : .yellow)
                             }
@@ -30,6 +31,14 @@ struct WorkersView: View {
                                     .foregroundStyle(p.resolved ? .green : .red)
                             }
                             .width(min: 60, ideal: 70, max: 80)
+                        } rows: {
+                            ForEach(stats.workerPools) { pool in
+                                TableRow(pool)
+                                    .contextMenu {
+                                        DeleteResourceButton(controller: controller,
+                                            resource: .workerPool(namespace: pool.namespace, name: pool.name))
+                                    }
+                            }
                         }
                     }
                     .frame(minHeight: 120, idealHeight: 180)
@@ -38,7 +47,7 @@ struct WorkersView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Worker deployments").font(.headline).padding([.top, .horizontal], 12)
                         ComponentTable(stats: stats, components: workers, showNamespace: true,
-                                       selection: $selection)
+                                       selection: $selection, deletionController: controller)
                     }
                     .frame(minHeight: 160)
                 }
@@ -60,7 +69,7 @@ struct ActorsView: View {
                     if !templates.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Actor templates").font(.headline).padding([.top, .horizontal], 12)
-                            Table(templates) {
+                            Table(of: AteAPI.Template.self) {
                                 TableColumn("Golden") { t in
                                     HStack(spacing: 6) {
                                         StatusDot(color: !t.error.isEmpty ? .red : t.goldenReady ? .green : .yellow)
@@ -82,6 +91,14 @@ struct ActorsView: View {
                                 .width(min: 120, ideal: 280)
                                 TableColumn("Age") { t in Text(age(t.created)).monospacedDigit() }
                                     .width(min: 40, ideal: 50, max: 60)
+                            } rows: {
+                                ForEach(templates) { template in
+                                    TableRow(template)
+                                        .contextMenu {
+                                            DeleteResourceButton(controller: controller,
+                                                resource: .actorTemplate(atespace: template.atespace, name: template.name))
+                                        }
+                                }
                             }
                         }
                         .frame(minHeight: 120, idealHeight: 180)
@@ -91,7 +108,7 @@ struct ActorsView: View {
                         if actors.isEmpty {
                             noActors
                         } else {
-                            Table(actors) {
+                            Table(of: AteAPI.Actor.self) {
                                 TableColumn("State") { a in
                                     HStack(spacing: 6) {
                                         StatusDot(color: color(a.state))
@@ -108,6 +125,14 @@ struct ActorsView: View {
                                 }
                                 TableColumn("Age") { a in Text(age(a.created)).monospacedDigit() }
                                     .width(min: 40, ideal: 50, max: 60)
+                            } rows: {
+                                ForEach(actors) { actor in
+                                    TableRow(actor)
+                                        .contextMenu {
+                                            DeleteResourceButton(controller: controller,
+                                                resource: .actor(atespace: actor.atespace, name: actor.name))
+                                        }
+                                }
                             }
                         }
                     }
@@ -141,6 +166,16 @@ struct ActorsView: View {
         case "FAILED", "ERROR": return .red
         default: return .yellow
         }
+    }
+}
+
+struct DeleteResourceButton: View {
+    @ObservedObject var controller: Controller
+    let resource: DeletableResource
+
+    var body: some View {
+        Button("Delete...", role: .destructive) { controller.confirmDelete(resource) }
+            .disabled(!controller.canDeleteResources)
     }
 }
 

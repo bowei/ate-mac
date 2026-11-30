@@ -29,6 +29,7 @@ final class Controller: ObservableObject {
     /// The latest stats from the guest, while it is running.
     @Published var stats: GuestStats?
     @Published private(set) var eventReadState = EventReadState()
+    @Published private(set) var deletingResource: DeletableResource?
     /// Recent VM CPU and memory use, oldest first, for the charts.
     @Published var history: [Sample] = []
     /// Actors and actor templates, fetched only while the window is open.
@@ -390,6 +391,41 @@ final class Controller: ObservableObject {
         let (a, t) = await (actors, templates)
         if let a { self.actors = a }
         if let t { self.templates = t }
+    }
+
+    var canDeleteResources: Bool {
+        phase == .running && !busy && deletingResource == nil
+    }
+
+    func confirmDelete(_ resource: DeletableResource) {
+        guard canDeleteResources else { return }
+        let alert = NSAlert()
+        alert.messageText = "Delete \(resource.label)?"
+        alert.informativeText = resource.warning
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn, canDeleteResources else { return }
+
+        deletingResource = resource
+        Task {
+            defer { deletingResource = nil }
+            log("delete: \(resource.label)")
+            let result = await ResourceDeletion(paths: paths).delete(resource)
+            await poll()
+            if result.status != 0 {
+                let error = NSAlert()
+                error.messageText = "Could not delete \(resource.label)"
+                error.informativeText = result.status == CommandResult.timedOut
+                    ? "Deletion timed out. Check the refreshed table and Show Log; the server may still have completed the deletion."
+                    : result.output.trimmingCharacters(in: .whitespacesAndNewlines).ifEmpty("See Show Log for details.")
+                error.alertStyle = .warning
+                error.addButton(withTitle: "OK")
+                NSApp.activate(ignoringOtherApps: true)
+                error.runModal()
+            }
+        }
     }
 
     /// The last lines a container logged, or an error message.

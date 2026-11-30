@@ -177,7 +177,7 @@ struct StatusWindow: View {
                 }
             case .workers:
                 if let stats = controller.stats {
-                    WorkersView(stats: stats, selection: $selection)
+                    WorkersView(controller: controller, stats: stats, selection: $selection)
                 } else {
                     NotRunningView(controller: controller)
                 }

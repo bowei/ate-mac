@@ -115,6 +115,12 @@ The window refreshes every 2 seconds while it's open. Its sections are:
   visible; a repeated warning becomes unread again. Read marks survive app
   restarts and do not delete Kubernetes events.
 
+Right-click a worker, worker pool, actor template or actor row and choose
+**Delete...** to delete that resource after confirmation. The dialog identifies
+its namespace or atespace; failures are shown without stopping the VM.
+Managed workers may be recreated by their controller unless you delete their
+worker pool. Delete actors using a template before deleting that template.
+
 The controls in the lower-left sidebar menu:
 
 - **Start** downloads dependencies and provisions the VM on first use.
